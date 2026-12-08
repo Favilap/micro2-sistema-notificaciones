@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/Contratos/">
+    <File Path="Contratos/auditoria.proto" />
+    <File Path="Contratos/plantillas.proto" />
+  </Folder>
+  <Project Path="ApiGateway.BFF/ApiGateway.BFF.csproj" />
+  <Project Path="AuditoriaService.gRPC/AuditoriaService.gRPC.csproj" />
+  <Project Path="ECommerce.Contracts/ECommerce.Contracts.csproj" />
+  <Project Path="EnviosService/EnviosService.csproj" />
+  <Project Path="PlantillasService.gRPC/PlantillasService.gRPC.csproj" />
+  <Project Path="UserService.gRPC/UserService.gRPC.csproj" />
+  <Project Path="UserService/UserService.csproj" />
+  <Project Path="Pruebas/SistemaNotificaciones.Pruebas.csproj" />
+</Solution>

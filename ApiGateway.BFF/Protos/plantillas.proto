@@ -1,0 +1,63 @@
+// PlantillasService.gRPC · contrato del servicio de Plantillas (proyecto final, R2)
+// Arma el TEXTO de una notificación según su tipo y su canal. No envía nada: solo devuelve asunto y cuerpo.
+// Lo llama el gateway antes de poner la notificación en la cola de envíos.
+//
+// Una plantilla se identifica por (tipo, canal). Ejemplo: PEDIDO_ENVIADO + EMAIL →
+//   asunto: «Su pedido {pedido} salió»
+//   cuerpo: «Hola {nombre}: su pedido {pedido} salió hoy y llega en {dias} días.»
+// Las llaves {…} se reemplazan con las variables de la solicitud.
+syntax = "proto3";
+
+option csharp_namespace = "Notificaciones.Plantillas";
+
+package plantillas.v1;
+
+service PlantillaService {
+  // Unary. Devuelve el asunto y el cuerpo ya armados para un tipo y un canal.
+  //   NOT_FOUND        → no hay plantilla para ese tipo y canal.
+  //   INVALID_ARGUMENT → falta alguna variable que la plantilla usa (detalle: cuáles faltan).
+  rpc RenderTemplate (RenderTemplateRequest) returns (RenderTemplateReply);
+
+  // Unary. Una plantilla por tipo y canal, con sus variables, sin reemplazar nada. NOT_FOUND si no existe.
+  rpc GetTemplate (GetTemplateRequest) returns (TemplateReply);
+
+  // Server streaming. Todas las plantillas, una por mensaje. Con channel vacío, las de todos los canales.
+  rpc ListTemplates (ListTemplatesRequest) returns (stream TemplateReply);
+}
+
+// Canales de envío. Al menos dos (R3): correo y SMS, ambos simulados.
+enum Channel {
+  CHANNEL_UNSPECIFIED = 0;   // proto3 exige un valor 0; el servicio lo rechaza con INVALID_ARGUMENT
+  EMAIL = 1;
+  SMS = 2;
+}
+
+message RenderTemplateRequest {
+  string type = 1;                     // tipo de notificación, por ejemplo PEDIDO_ENVIADO o BIENVENIDA
+  Channel channel = 2;
+  map<string, string> variables = 3;   // valores para las llaves {…}; el gateway agrega «nombre» del usuario
+}
+
+message RenderTemplateReply {
+  string template_id = 1;   // «PEDIDO_ENVIADO/EMAIL»: qué plantilla se usó (queda en la auditoría)
+  string subject = 2;       // vacío en SMS: un SMS no tiene asunto
+  string body = 3;
+}
+
+message GetTemplateRequest {
+  string type = 1;
+  Channel channel = 2;
+}
+
+message ListTemplatesRequest {
+  Channel channel = 1;      // CHANNEL_UNSPECIFIED = todos
+}
+
+message TemplateReply {
+  string template_id = 1;
+  string type = 2;
+  Channel channel = 3;
+  string subject = 4;                  // con las llaves sin reemplazar
+  string body = 5;
+  repeated string variables = 6;       // las llaves que usa: nombre, pedido, dias…
+}

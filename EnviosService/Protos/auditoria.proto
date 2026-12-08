@@ -1,0 +1,103 @@
+// AuditoriaService.gRPC · contrato del servicio de Auditoría (proyecto final, R2 y R7)
+// Guarda el resultado de CADA envío: qué se mandó, a quién, por qué canal, en qué intento y cuánto tardó.
+// Lo llama el consumidor de la cola de envíos después de cada intento final (enviada o fallida).
+// El gateway lo consulta para el estado de una notificación y para las métricas.
+//
+// La llave es notification_id (el id que el gateway devuelve con el 202 y que viaja en el mensaje de SQS).
+// Registrar dos veces el mismo id no duplica nada: así la auditoría también protege la idempotencia (R4).
+syntax = "proto3";
+
+option csharp_namespace = "Notificaciones.Auditoria";
+
+package auditoria.v1;
+
+service AuditService {
+  // Unary. Registra el resultado de un envío. Idempotente por notification_id:
+  // si ya estaba registrado como ENVIADA, no cambia nada y responde already_registered = true.
+  //   INVALID_ARGUMENT → falta notification_id, el canal o el estado.
+  rpc RegisterDelivery (RegisterDeliveryRequest) returns (RegisterDeliveryReply);
+
+  // Unary. El registro de una notificación (GET /api/v1/notificaciones/{id} en el gateway).
+  //   NOT_FOUND → todavía no hay registro: la notificación está en la cola (PENDIENTE para el cliente).
+  rpc GetDelivery (GetDeliveryRequest) returns (DeliveryRecord);
+
+  // Server streaming. Los registros más recientes primero, con filtros opcionales.
+  rpc ListDeliveries (ListDeliveriesRequest) returns (stream DeliveryRecord);
+
+  // Unary. Métricas de R7: enviadas, fallidas, tasa de éxito por canal y latencia por tipo.
+  rpc GetStats (GetStatsRequest) returns (StatsReply);
+}
+
+enum DeliveryStatus {
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  SENT = 1;      // ENVIADA: el canal la aceptó
+  FAILED = 2;    // FALLIDA: agotó los intentos y su mensaje va a la DLQ
+}
+
+message RegisterDeliveryRequest {
+  string notification_id = 1;   // GUID que asignó el gateway
+  int32 user_id = 2;
+  string destination = 3;       // correo o teléfono (simulado)
+  string channel = 4;           // EMAIL o SMS
+  string type = 5;              // PEDIDO_ENVIADO, BIENVENIDA…
+  string template_id = 6;
+  DeliveryStatus status = 7;
+  int32 attempt = 8;            // en qué recepción del mensaje terminó (1 a 3)
+  string error = 9;             // motivo, solo si FAILED
+  string requested_at = 10;     // cuándo lo aceptó el gateway (UTC, ISO 8601)
+  string completed_at = 11;     // cuándo terminó el envío (UTC, ISO 8601)
+}
+
+message RegisterDeliveryReply {
+  bool already_registered = 1;  // true = ese notification_id ya estaba ENVIADA (mensaje duplicado)
+}
+
+message GetDeliveryRequest {
+  string notification_id = 1;
+}
+
+message DeliveryRecord {
+  string notification_id = 1;
+  int32 user_id = 2;
+  string destination = 3;
+  string channel = 4;
+  string type = 5;
+  string template_id = 6;
+  DeliveryStatus status = 7;
+  int32 attempt = 8;
+  string error = 9;
+  string requested_at = 10;
+  string completed_at = 11;
+  double latency_ms = 12;       // completed_at − requested_at: lo que esperó el usuario de punta a punta
+}
+
+message ListDeliveriesRequest {
+  int32 user_id = 1;            // 0 = todos
+  string channel = 2;           // vacío = todos
+  DeliveryStatus status = 3;    // UNSPECIFIED = todos
+  int32 limit = 4;              // 0 = 100
+}
+
+message GetStatsRequest {
+}
+
+message StatsReply {
+  int64 sent = 1;
+  int64 failed = 2;
+  repeated ChannelStats by_channel = 3;   // una fila por canal
+  repeated TypeStats by_type = 4;         // una fila por tipo (solo enviadas)
+}
+
+message ChannelStats {
+  string channel = 1;
+  int64 sent = 2;
+  int64 failed = 3;
+  double success_rate = 4;      // sent / (sent + failed), de 0 a 1
+}
+
+message TypeStats {
+  string type = 1;
+  int64 count = 2;
+  double latency_avg_ms = 3;
+  double latency_p95_ms = 4;    // el 95 % de las notificaciones de este tipo tardó esto o menos
+}

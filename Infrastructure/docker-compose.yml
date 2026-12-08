@@ -1,0 +1,161 @@
+# Sistema de Notificaciones Inteligente · proyecto final · Microservicios Resilientes (Nivel 2)
+#
+#   docker compose up -d --build     → levanta todo (siempre con --build: así Docker usa el código actual)
+#   docker compose ps                → estado de cada servicio
+#   docker compose logs -f gateway   → lo que hace el gateway (validación, plantillas, cola, Polly)
+#   docker compose logs -f envios    → lo que hace el consumidor (envíos, reintentos, DLQ)
+#   docker compose down              → apaga (los datos de SQL Server se conservan)
+#
+# Afuera (su máquina)                  Adentro (la red de Docker)
+#   Gateway REST + Swagger  localhost:5000   gateway:5000        ← lo único que usa un cliente
+#   Usuarios gRPC           localhost:7002   user-grpc:7002
+#   Plantillas gRPC         localhost:7005   plantillas-grpc:7005
+#   Auditoría gRPC          localhost:7006   auditoria-grpc:7006
+#   Envíos (consumidor)     localhost:5003   envios:5003         apoyo: /enviadas, /colas, /simulacion/canales
+#   LocalStack SQS          localhost:4566   localstack:4566     cuenta 000000000000, región us-east-1
+#   Usuarios REST           localhost:5002   user-service:8080   solo crea UserDB con los usuarios de prueba
+#   SQL Server              localhost,1434   sqlserver,1433      sa / Password123!
+#
+# Antes de levantarlo, apague los kits del curso (docker compose -p ecommerce-grpc-c4 down): comparten puertos.
+name: sistema-notificaciones
+
+services:
+
+  # SQS simulado. Al arrancar ejecuta init/crear-recursos.sh (cola de envíos y su DLQ).
+  localstack:
+    image: localstack/localstack:4.14.0
+    container_name: sn-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=sqs
+      - AWS_DEFAULT_REGION=us-east-1
+    volumes:
+      - ./init/crear-recursos.sh:/etc/localstack/init/ready.d/crear-recursos.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": true'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: sn-sqlserver
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=Password123!
+      - MSSQL_PID=Developer
+    ports:
+      - "1434:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Password123!' -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # Usuarios REST (del curso). Su único papel aquí: crear UserDB con los usuarios 1 (admin) y 2 (cliente).
+  user-service:
+    build:
+      context: ..
+      dockerfile: UserService/Dockerfile
+    image: sistema-notificaciones/user-service:latest
+    container_name: sn-user-rest
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=UserDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+      - Seq__Url=
+    ports:
+      - "5002:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # R2 · Usuarios gRPC (del curso, sin cambios): ¿existe y está activo el destinatario?
+  user-grpc:
+    build:
+      context: ../UserService.gRPC
+    image: sistema-notificaciones/user-grpc:latest
+    container_name: sn-user-grpc
+    environment:
+      - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=UserDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+    ports:
+      - "7002:7002"
+    depends_on:
+      user-service:
+        condition: service_healthy
+
+  # R2 · Plantillas gRPC (nuevo): el texto según el tipo y el canal. Sin base de datos.
+  plantillas-grpc:
+    build:
+      context: ../PlantillasService.gRPC
+    image: sistema-notificaciones/plantillas-grpc:latest
+    container_name: sn-plantillas-grpc
+    ports:
+      - "7005:7005"
+
+  # R2 · Auditoría gRPC (nuevo): registra cada envío en AuditoriaDB y calcula las métricas de R7.
+  auditoria-grpc:
+    build:
+      context: ../AuditoriaService.gRPC
+    image: sistema-notificaciones/auditoria-grpc:latest
+    container_name: sn-auditoria-grpc
+    environment:
+      - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=AuditoriaDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+    ports:
+      - "7006:7006"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  # R3 y R4 · El consumidor de la cola de envíos: canales EMAIL y SMS simulados, idempotencia y DLQ.
+  envios:
+    build:
+      context: ../EnviosService
+    image: sistema-notificaciones/envios:latest
+    container_name: sn-envios
+    environment:
+      - AWS__ServiceURL=http://localstack:4566
+      - GrpcServicios__Auditoria=http://auditoria-grpc:7006
+    ports:
+      - "5003:5003"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      auditoria-grpc:
+        condition: service_started
+
+  # R1 · La única puerta de entrada: REST + JWT + Swagger. R5: Polly en cada llamada gRPC.
+  gateway:
+    build:
+      context: ../ApiGateway.BFF
+    image: sistema-notificaciones/gateway:latest
+    container_name: sn-gateway
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - GrpcServicios__Usuarios=http://user-grpc:7002
+      - GrpcServicios__Plantillas=http://plantillas-grpc:7005
+      - GrpcServicios__Auditoria=http://auditoria-grpc:7006
+      - AWS__ServiceURL=http://localstack:4566
+    ports:
+      - "5000:5000"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      user-grpc:
+        condition: service_started
+      plantillas-grpc:
+        condition: service_started
+      auditoria-grpc:
+        condition: service_started
+
+volumes:
+  sqlserver-data:

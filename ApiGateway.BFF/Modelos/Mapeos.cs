@@ -33,7 +33,7 @@ public static class Mapeos
         s.Sent, s.Failed,
         Math.Round((double)s.Sent / Math.Max(1, s.Sent + s.Failed), 4),
         s.ByChannel.Select(c => new MetricaCanalDto(c.Channel, c.Sent, c.Failed, c.SuccessRate)).ToList(),
-        s.ByType.Select(t => new MetricaTipoDto(t.Type, t.Count, t.LatencyAvgMs, t.LatencyP95Ms)).ToList());
+        s.ByType.Select(t => new MetricaTipoDto(t.Type, t.Count, t.LatencyAvgMs, t.LatencyP50Ms, t.LatencyP95Ms, t.LatencyP99Ms)).ToList());
 
     private static DateTime? Fecha(string iso) =>
         DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var d) ? d : null;

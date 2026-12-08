@@ -22,7 +22,7 @@ public class MetricasController(MetricasProtocolo metricas) : ControllerBase
     [AllowAnonymous]
     public IActionResult Resiliencia([FromServices] EventosResiliencia eventos) => Ok(eventos.Resumen());
 
-    /// <summary>R7 · Notificaciones enviadas y fallidas, tasa de éxito por canal y latencia (promedio y P95) por tipo.</summary>
+    /// <summary>R7 · Notificaciones enviadas y fallidas, tasa de éxito por canal y latencia (promedio, P50, P95 y P99) por tipo.</summary>
     /// <remarks>Lo calcula Auditoría con todos los envíos registrados. La latencia va de que el gateway aceptó la
     /// solicitud (202) a que el canal la envió.</remarks>
     [HttpGet("notificaciones")]

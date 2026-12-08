@@ -20,6 +20,11 @@
     <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
     <!-- Fija la versión corregida de una dependencia de SqlClient (aviso NU1903), como en UserService.gRPC -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <!-- Tarea 3 · trazas con OpenTelemetry, exportadas a Jaeger por OTLP -->
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
   </ItemGroup>
 
 </Project>

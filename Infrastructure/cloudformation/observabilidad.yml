@@ -1,0 +1,105 @@
+# Sistema de Notificaciones · Tarea 3 · Observabilidad como código (CloudFormation).
+# Crea: el tema SNS de alarmas (con una cola que guarda cada aviso), dos alarmas PREDICTIVAS (una por SLO)
+# y el dashboard de CloudWatch con las cinco métricas del tablero.
+# En el proyecto la despliega LocalStack al arrancar (Infrastructure/init/crear-recursos.sh).
+# En AWS real se despliega igual:
+#   aws cloudformation deploy --template-file observabilidad.yml --stack-name sn-observabilidad --parameter-overrides Periodo=60
+#
+# Las dos alarmas miran el CONSUMO DEL PRESUPUESTO DE ERROR que publica EnviosService cada periodo:
+#   consumo = (tasa de fallas en la ventana) / (1 − SLO)
+# Consumo 1 = el presupuesto dura justo el mes. Consumo > 14,4 = a este ritmo se acaba en unos 2 días (30 / 14,4).
+# Por eso son predictivas: avisan cuando el presupuesto se gasta demasiado rápido, antes de romper el SLO.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Alarmas predictivas y dashboard del Sistema de Notificaciones (Tarea 3)
+
+Parameters:
+  Periodo:
+    Type: Number
+    Default: 10            # segundos; en AWS real, 60 (las métricas de alta resolución, 10 s, cuestan más)
+  UmbralConsumo:
+    Type: Number
+    Default: 14.4          # el umbral clásico de «quema rápida» del presupuesto (Google SRE Workbook)
+
+Resources:
+
+  TemaAlarmas:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: sn-alarmas
+
+  # En LocalStack nadie lee correos: cada aviso queda en esta cola para poder verlo.
+  # En AWS real se agrega una suscripción de correo o de Slack (AWS Chatbot) al tema.
+  BuzonAlarmas:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: sn-alarmas-buzon
+
+  SuscripcionBuzon:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref TemaAlarmas
+      Protocol: sqs
+      Endpoint: !GetAtt BuzonAlarmas.Arn
+
+  # SLO 1 · ENVÍO: el 99 % de los intentos de envío sale bien (presupuesto de error: 1 %).
+  # Con 30 % de fallas forzadas en SMS el consumo sube a ~30 y la alarma pasa a ALARM en unos 20 s,
+  # mucho antes de que las notificaciones agoten sus 3 intentos y lleguen a la DLQ.
+  AlarmaSloEnvio:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Predictiva-SLO-Envio
+      AlarmDescription: "Predictiva SLO 1: el presupuesto de error del envío (99 %) se gasta más de 14,4 veces más rápido de lo permitido."
+      Namespace: SistemaNotificaciones
+      MetricName: ConsumoPresupuestoEnvio
+      Dimensions:
+        - Name: Servicio
+          Value: envios
+      Statistic: Maximum
+      Period: !Ref Periodo
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: !Ref UmbralConsumo
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref TemaAlarmas]
+      OKActions: [!Ref TemaAlarmas]
+
+  # SLO 2 · AUDITORÍA: el 95 % de las llamadas a Auditoría responde en menos de 500 ms (presupuesto: 5 %).
+  # Suena si Auditoría se pone lenta o se apaga (las llamadas con error también gastan presupuesto).
+  AlarmaSloAuditoria:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Predictiva-SLO-Auditoria
+      AlarmDescription: "Predictiva SLO 2: el presupuesto de la auditoría en menos de 500 ms (95 %) se gasta más de 14,4 veces más rápido de lo permitido."
+      Namespace: SistemaNotificaciones
+      MetricName: ConsumoPresupuestoAuditoria
+      Dimensions:
+        - Name: Servicio
+          Value: envios
+      Statistic: Maximum
+      Period: !Ref Periodo
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: !Ref UmbralConsumo
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref TemaAlarmas]
+      OKActions: [!Ref TemaAlarmas]
+
+  Tablero:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: SistemaNotificaciones
+      DashboardBody: !Sub |
+        {"widgets":[
+          {"type":"metric","x":0,"y":0,"width":8,"height":6,"properties":{"title":"1 · Notificaciones aceptadas","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","NotificacionesAceptadas","Servicio","gateway"]]}},
+          {"type":"metric","x":8,"y":0,"width":8,"height":6,"properties":{"title":"2 · Notificaciones enviadas","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","NotificacionesEnviadas","Servicio","envios"]]}},
+          {"type":"metric","x":16,"y":0,"width":8,"height":6,"properties":{"title":"3 · Notificaciones fallidas (DLQ)","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","NotificacionesFallidas","Servicio","envios"]]}},
+          {"type":"metric","x":0,"y":6,"width":8,"height":6,"properties":{"title":"4 · Tasa de éxito por canal (%)","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","IntentosEMAIL","Servicio","envios",{"id":"ie","visible":false}],["SistemaNotificaciones","IntentosFallidosEMAIL","Servicio","envios",{"id":"fe","visible":false}],["SistemaNotificaciones","IntentosSMS","Servicio","envios",{"id":"is","visible":false}],["SistemaNotificaciones","IntentosFallidosSMS","Servicio","envios",{"id":"fs","visible":false}],[{"expression":"100*(1-fe/ie)","label":"EMAIL","id":"exitoEmail"}],[{"expression":"100*(1-fs/is)","label":"SMS","id":"exitoSms"}]]}},
+          {"type":"metric","x":8,"y":6,"width":8,"height":6,"properties":{"title":"5 · Latencia de entrega P50 / P95 / P99 (ms)","region":"${AWS::Region}","stat":"Maximum","period":${Periodo},"metrics":[["SistemaNotificaciones","LatenciaEntregaP50","Servicio","envios"],["SistemaNotificaciones","LatenciaEntregaP95","Servicio","envios"],["SistemaNotificaciones","LatenciaEntregaP99","Servicio","envios"]]}},
+          {"type":"metric","x":16,"y":6,"width":8,"height":6,"properties":{"title":"Consumo del presupuesto de error (SLO 1 y 2)","region":"${AWS::Region}","stat":"Maximum","period":${Periodo},"metrics":[["SistemaNotificaciones","ConsumoPresupuestoEnvio","Servicio","envios"],["SistemaNotificaciones","ConsumoPresupuestoAuditoria","Servicio","envios"]],"annotations":{"horizontal":[{"label":"Alarma predictiva","value":${UmbralConsumo}}]}}}
+        ]}
+
+Outputs:
+  TemaAlarmasArn:
+    Value: !Ref TemaAlarmas

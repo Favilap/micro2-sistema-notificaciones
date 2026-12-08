@@ -6,6 +6,14 @@
 #   docker compose logs -f envios    → lo que hace el consumidor (envíos, reintentos, DLQ)
 #   docker compose down              → apaga (los datos de SQL Server se conservan)
 #
+# Tarea 3 · Observabilidad:
+#   Jaeger (trazas)          http://localhost:16686          ← cada notificación es UNA traza: gateway → SQS → envíos → auditoría
+#   Tablero (métricas)       http://localhost:5000/tablero   ← cinco métricas, dos SLO y dos alarmas (CloudWatch en LocalStack)
+#   Interruptores (se fijan ANTES de «docker compose up -d»):
+#     $env:PROPAGAR = "false"       → la traza NO se copia en el mensaje de SQS (se parte en dos; por defecto: true)
+#     $env:CACHE_USUARIOS = "30"    → el gateway guarda cada usuario 30 s en memoria (paso 6; por defecto: 0, sin caché)
+#     $env:MUESTREO = "0.1"         → se guarda el 10 % de las trazas (COSTOS.md; por defecto: 1, todas)
+#
 # Afuera (su máquina)                  Adentro (la red de Docker)
 #   Gateway REST + Swagger  localhost:5000   gateway:5000        ← lo único que usa un cliente
 #   Usuarios gRPC           localhost:7002   user-grpc:7002
@@ -13,6 +21,8 @@
 #   Auditoría gRPC          localhost:7006   auditoria-grpc:7006
 #   Envíos (consumidor)     localhost:5003   envios:5003         apoyo: /enviadas, /colas, /simulacion/canales
 #   LocalStack SQS          localhost:4566   localstack:4566     cuenta 000000000000, región us-east-1
+#     (Tarea 3: también SNS, CloudWatch y CloudFormation para las alarmas)
+#   Jaeger UI · OTLP        localhost:16686  jaeger:4317
 #   Usuarios REST           localhost:5002   user-service:8080   solo crea UserDB con los usuarios de prueba
 #   SQL Server              localhost,1434   sqlserver,1433      sa / Password123!
 #
@@ -21,17 +31,27 @@ name: sistema-notificaciones
 
 services:
 
+  # Tarea 3: trazas. Recibe los spans por OTLP (4317) y los muestra en http://localhost:16686.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: sn-jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+
   # SQS simulado. Al arrancar ejecuta init/crear-recursos.sh (cola de envíos y su DLQ).
+  # Tarea 3: además SNS, CloudWatch y CloudFormation; el mismo script despliega cloudformation/observabilidad.yml.
   localstack:
     image: localstack/localstack:4.14.0
     container_name: sn-localstack
     ports:
       - "4566:4566"
     environment:
-      - SERVICES=sqs
+      - SERVICES=sqs,sns,cloudwatch,cloudformation
       - AWS_DEFAULT_REGION=us-east-1
     volumes:
       - ./init/crear-recursos.sh:/etc/localstack/init/ready.d/crear-recursos.sh:ro
+      - ./cloudformation:/cloudformation:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": true'"]
       interval: 5s
@@ -87,6 +107,8 @@ services:
     container_name: sn-user-grpc
     environment:
       - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=UserDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+      - Telemetria__Otlp=http://jaeger:4317                  # Tarea 3: trazas a Jaeger
+      - Telemetria__Muestreo=${MUESTREO:-1}
     ports:
       - "7002:7002"
     depends_on:
@@ -99,6 +121,9 @@ services:
       context: ../PlantillasService.gRPC
     image: sistema-notificaciones/plantillas-grpc:latest
     container_name: sn-plantillas-grpc
+    environment:
+      - Telemetria__Otlp=http://jaeger:4317                  # Tarea 3: trazas a Jaeger
+      - Telemetria__Muestreo=${MUESTREO:-1}
     ports:
       - "7005:7005"
 
@@ -110,6 +135,8 @@ services:
     container_name: sn-auditoria-grpc
     environment:
       - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=AuditoriaDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+      - Telemetria__Otlp=http://jaeger:4317                  # Tarea 3: trazas a Jaeger
+      - Telemetria__Muestreo=${MUESTREO:-1}
     ports:
       - "7006:7006"
     depends_on:
@@ -125,6 +152,10 @@ services:
     environment:
       - AWS__ServiceURL=http://localstack:4566
       - GrpcServicios__Auditoria=http://auditoria-grpc:7006
+      - Telemetria__Otlp=http://jaeger:4317                  # Tarea 3: trazas a Jaeger
+      - Telemetria__Muestreo=${MUESTREO:-1}
+      - Telemetria__Servicio=envios
+      - Telemetria__PropagarEnMensajes=${PROPAGAR:-true}
     ports:
       - "5003:5003"
     depends_on:
@@ -145,6 +176,11 @@ services:
       - GrpcServicios__Plantillas=http://plantillas-grpc:7005
       - GrpcServicios__Auditoria=http://auditoria-grpc:7006
       - AWS__ServiceURL=http://localstack:4566
+      - Telemetria__Otlp=http://jaeger:4317                  # Tarea 3: trazas a Jaeger
+      - Telemetria__Muestreo=${MUESTREO:-1}
+      - Telemetria__Servicio=gateway
+      - Telemetria__PropagarEnMensajes=${PROPAGAR:-true}
+      - Optimizacion__CacheUsuariosSegundos=${CACHE_USUARIOS:-0}   # Tarea 3, paso 6
     ports:
       - "5000:5000"
     depends_on:

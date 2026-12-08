@@ -5,6 +5,7 @@ using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Memory;
 using Notificaciones.Auditoria;
 using Notificaciones.Plantillas;
 
@@ -15,6 +16,8 @@ namespace ApiGateway.BFF.Controllers;
 //   2. Plantillas (gRPC) el texto según el tipo y el canal
 //   3. SQS               la notificación queda en «notificaciones-envios» → 202 con el id
 // Los errores gRPC (NotFound, InvalidArgument, Unavailable, circuito abierto…) los traduce RpcExceptionHandler.
+// Tarea 3 · paso 6: con Optimizacion:CacheUsuariosSegundos > 0 el usuario se guarda en memoria esos segundos y la
+// llamada 1 (Usuarios → SQL Server) se salta mientras dure. Con 0 (por defecto) se consulta siempre.
 [ApiController]
 [Route("api/v1/notificaciones")]
 [Authorize]
@@ -23,6 +26,8 @@ public class NotificacionesController(
     PlantillaService.PlantillaServiceClient plantillas,
     AuditService.AuditServiceClient auditoria,
     PublicadorNotificaciones publicador,
+    IMemoryCache cache,
+    IConfiguration config,
     ILogger<NotificacionesController> log) : ControllerBase
 {
     /// <summary>Pide una notificación. Responde 202 con el id sin esperar el envío.</summary>
@@ -45,7 +50,7 @@ public class NotificacionesController(
         var tipo = dto.Tipo.Trim().ToUpperInvariant();
 
         // 1 · Usuarios: NotFound viaja como RpcException → 404.
-        var usuario = await usuarios.GetUserAsync(new GetUserRequest { Id = dto.UsuarioId!.Value }, cancellationToken: ct);
+        var usuario = await BuscarUsuario(dto.UsuarioId!.Value, ct);
         if (!usuario.IsActive)
             return Conflict(new ProblemDetails
             {
@@ -108,6 +113,22 @@ public class NotificacionesController(
             // Sin registro en Auditoría: todavía está en la cola (o el id no existe; la cola no se puede consultar por id).
             return Ok(Mapeos.Pendiente(id));
         }
+    }
+
+    // Tarea 3 · paso 6: caché de usuarios. Un usuario desactivado puede recibir notificaciones hasta que venza
+    // su entrada (como máximo CacheUsuariosSegundos): es el precio de ahorrar la llamada.
+    private async Task<UserReply> BuscarUsuario(int id, CancellationToken ct)
+    {
+        int segundos = config.GetValue("Optimizacion:CacheUsuariosSegundos", 0);
+        string clave = $"usuario:{id}";
+        if (segundos > 0 && cache.TryGetValue(clave, out UserReply? enCache) && enCache is not null)
+        {
+            System.Diagnostics.Activity.Current?.SetTag("usuario.cache", "acierto");
+            return enCache;
+        }
+        var usuario = await usuarios.GetUserAsync(new GetUserRequest { Id = id }, cancellationToken: ct);
+        if (segundos > 0) cache.Set(clave, usuario, TimeSpan.FromSeconds(segundos));
+        return usuario;
     }
 
     // Los usuarios del curso no tienen teléfono: el SMS va a un número simulado, fijo para cada usuario.

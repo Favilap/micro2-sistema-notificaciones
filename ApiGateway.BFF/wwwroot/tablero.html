@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tablero · Sistema de Notificaciones</title>
+<!-- Tarea 3 · Tablero del Sistema de Notificaciones. Lee /tablero/datos cada 5 s (CloudWatch en LocalStack).
+     Basado en el tablero de ECommerceGRPC_Clase6. -->
+<style>
+  :root { --fondo:#0b1020; --panel:#141b31; --borde:#26304f; --texto:#e8ecf8; --tenue:#8b95b3;
+          --ok:#2fd39a; --alarma:#ff4d6d; --s0:#5aa9ff; --s1:#ffb547; --s2:#ff4d6d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; color:var(--texto); background:var(--fondo); }
+  header { display:flex; justify-content:space-between; align-items:baseline; padding:18px 24px 4px; }
+  h1 { margin:0; font-size:21px; } h1 small { color:var(--tenue); font-weight:400; font-size:13px; margin-left:8px; }
+  #hora { color:var(--tenue); font-size:13px; }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; padding:14px 24px 24px; }
+  .tarjeta { background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:12px 14px 8px; }
+  .titulo { font-size:13px; color:var(--tenue); }
+  .valores { display:flex; gap:14px; margin:4px 0; font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .valores small { font-size:12px; font-weight:400; color:var(--tenue); }
+  svg { width:100%; height:80px; display:block; }
+  .alarmas { grid-column:1/-1; display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+  .alarma { display:flex; gap:14px; align-items:center; }
+  .lampara { width:40px; height:40px; border-radius:50%; flex:0 0 40px; background:#3a4366; }
+  .OK .lampara { background:var(--ok); box-shadow:0 0 14px var(--ok); }
+  .ALARM { border-color:var(--alarma); } .ALARM .lampara { background:var(--alarma); box-shadow:0 0 22px var(--alarma); }
+  .estado { font-weight:700; } .OK .estado { color:var(--ok); } .ALARM .estado { color:var(--alarma); }
+  .motivo { font-size:12px; color:var(--tenue); }
+  .error { grid-column:1/-1; color:var(--s1); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sistema de Notificaciones · Tablero <small>CloudWatch (LocalStack) · periodo 10 s · últimos 5 min</small></h1>
+  <span id="hora">conectando…</span>
+</header>
+<main id="tablero"></main>
+<script>
+const colores = ['var(--s0)', 'var(--s1)', 'var(--s2)'];
+const etiquetas = { entregaP50:'P50', entregaP95:'P95', entregaP99:'P99', gatewayP50:'P50', gatewayP95:'P95', gatewayP99:'P99',
+                    exitoEmail:'EMAIL', exitoSms:'SMS' };
+
+function grafica(series, umbral) {
+  const W = 300, H = 80, todos = series.flatMap(s => s.puntos);
+  if (!todos.length) return `<svg viewBox="0 0 ${W} ${H}"><text x="8" y="44" fill="#8b95b3" font-size="12">sin datos todavía</text></svg>`;
+  const t0 = Math.min(...todos.map(p => +new Date(p.t))), t1 = Math.max(...todos.map(p => +new Date(p.t)), t0 + 1);
+  const max = Math.max(...todos.map(p => p.v), umbral || 0, 1);
+  const x = t => ((+new Date(t) - t0) / (t1 - t0)) * W, y = v => H - 4 - (v / max) * (H - 12);
+  let svg = series.map((s, i) => s.puntos.length ? `<path d="${s.puntos.map((p, j) => `${j ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"
+      fill="none" stroke="${colores[i]}" stroke-width="2"/>` : '').join('');
+  if (umbral) svg += `<line x1="0" x2="${W}" y1="${y(umbral)}" y2="${y(umbral)}" stroke="#ff4d6d" stroke-dasharray="4 4"/>
+      <text x="${W - 4}" y="${y(umbral) - 4}" fill="#ff4d6d" font-size="10" text-anchor="end">alarma &gt; ${umbral}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${svg}</svg>`;
+}
+
+// LocalStack puede devolver las tildes en doble codificación («mÃ¡s»): se reparan aquí.
+function texto(s) { if (!s || !/[ÃÂ]/.test(s)) return s || ''; try { return decodeURIComponent(escape(s)); } catch { return s; } }
+
+async function refrescar() {
+  const t = document.getElementById('tablero');
+  try {
+    const d = await (await fetch('/tablero/datos')).json();
+    let html = '';
+    for (const p of d.paneles) {
+      const ultimos = p.series.map((s, i) => {
+        const u = s.puntos.length ? s.puntos[s.puntos.length - 1].v : null;
+        const nombre = p.series.length > 1 ? `<small style="color:${colores[i]}">${etiquetas[s.id] || s.id}</small> ` : '';
+        return `<span>${nombre}${u === null ? '—' : Math.round(u * 10) / 10}<small> ${p.unidad}</small></span>`;
+      }).join('');
+      html += `<section class="tarjeta"><div class="titulo">${p.titulo}</div><div class="valores">${ultimos}</div>${grafica(p.series, p.umbral)}</section>`;
+    }
+    html += '<section class="alarmas">' + d.alarmas.map(a => `
+      <div class="tarjeta alarma ${a.estado}"><div class="lampara"></div>
+        <div><div class="titulo">${a.nombre}</div>
+        <div class="estado">${a.estado === 'ALARM' ? 'EN ALARMA' : a.estado === 'OK' ? 'OK' : 'SIN DATOS'}</div>
+        <div class="motivo">${texto(a.descripcion)}</div></div></div>`).join('') + '</section>';
+    t.innerHTML = html;
+    document.getElementById('hora').textContent = 'en vivo · ' + new Date().toLocaleTimeString('es-CR');
+  } catch (e) {
+    t.innerHTML = `<p class="error">No se pudo leer /tablero/datos: ¿está levantado LocalStack? (${e.message})</p>`;
+  }
+}
+refrescar(); setInterval(refrescar, 5000);
+</script>
+</body>
+</html>

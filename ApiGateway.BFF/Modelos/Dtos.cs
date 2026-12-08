@@ -47,4 +47,5 @@ public record MetricasNotificacionesDto(
 
 public record MetricaCanalDto(string Canal, long Enviadas, long Fallidas, double TasaExito);
 
-public record MetricaTipoDto(string Tipo, long Cantidad, double LatenciaPromedioMs, double LatenciaP95Ms);
+public record MetricaTipoDto(
+    string Tipo, long Cantidad, double LatenciaPromedioMs, double LatenciaP50Ms, double LatenciaP95Ms, double LatenciaP99Ms);

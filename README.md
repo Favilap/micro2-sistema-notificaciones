@@ -50,10 +50,11 @@ docker compose up -d --build
 docker compose ps
 ```
 
-La primera vez tarda unos minutos. Está listo cuando `docker compose ps` muestra ocho servicios en `Up`,
+La primera vez tarda unos minutos. Está listo cuando `docker compose ps` muestra nueve servicios en `Up`,
 `sn-localstack` y `sn-sqlserver` dicen `(healthy)`, y `http://localhost:5000/health/ready` responde `Healthy`.
 
 - Swagger: http://localhost:5000/swagger
+- Trazas (Jaeger): http://localhost:16686 · Tablero: http://localhost:5000/tablero (ver [Observabilidad](#observabilidad-tarea-3))
 - Autoverificación de R1 a R5 (unos 2 minutos): `.\Probar-Proyecto.ps1` desde la raíz. Debe decir `PASA 14/14`.
 
 ## Usuarios de prueba
@@ -73,7 +74,7 @@ Todos van por el gateway (`http://localhost:5000`), salvo los de apoyo del consu
 | `POST /api/v1/notificaciones` | Pide una notificación; responde sin esperar el envío | 202, 400, 401, 404, 409, 503 |
 | `GET /api/v1/notificaciones/{id}` | Estado: PENDIENTE, ENVIADA o FALLIDA, con intento y latencia | 200, 400, 401 |
 | `GET /api/v1/usuarios/{id}` | Un usuario (Admin: cualquiera; Cliente: solo él mismo) | 200, 401, 403, 404 |
-| `GET /metricas/notificaciones` | R7: enviadas, fallidas, éxito por canal, latencia promedio y P95 por tipo | 200 |
+| `GET /metricas/notificaciones` | R7: enviadas, fallidas, éxito por canal, latencia promedio, P50, P95 y P99 por tipo | 200 |
 | `GET /metricas/resiliencia` | Intentos, reintentos y estado del circuito de cada servicio gRPC | 200 |
 | `GET /metricas/protocolos` | Llamadas, errores y latencia por operación REST y gRPC | 200 |
 | `GET /health/live` · `/health/ready` | Liveness del gateway · readiness de Usuarios, Plantillas y Auditoría | 200, 503 |
@@ -116,7 +117,7 @@ Invoke-RestMethod "http://localhost:5000/api/v1/notificaciones/$($r.id)" -Header
 | R4 | DLQ (`maxReceiveCount` = 3) e idempotencia por id | `Infrastructure/init/crear-recursos.sh`, `EnviosService/Mensajeria/ControlDuplicados.cs`, `RegisterDelivery` | Pruebas 9, 10 y 11 |
 | R5 | Reintento con backoff exponencial y circuit breaker en todas las llamadas gRPC | `*/Resiliencia/ResilienciaGrpc.cs` (gateway y consumidor) | Pruebas 12, 13 y 14 |
 | R6 | Pipeline de GitHub Actions que compila, prueba y publica la imagen de Plantillas | `.github/workflows/ci.yml`, `Pruebas/` | Pestaña **Actions** del repositorio: la última ejecución de `ci` en verde |
-| R7 | Métricas por canal y tipo | `AuditGrpcService.GetStats`, `GET /metricas/notificaciones` | _reporte pendiente (sesión 6)_ |
+| R7 | Métricas por canal y tipo, trazas, tablero y alarmas | `AuditGrpcService.GetStats`, `GET /metricas/notificaciones`, `*/Observabilidad/`, `Infrastructure/cloudformation/observabilidad.yml` | Sección [Observabilidad](#observabilidad-tarea-3) y [COSTOS.md](COSTOS.md) |
 
 ## Pipeline (R6)
 
@@ -130,6 +131,79 @@ Invoke-RestMethod "http://localhost:5000/api/v1/notificaciones/$($r.id)" -Header
 | `alerta` | Solo si algo falla: abre un issue con el enlace a la ejecución |
 
 Para correr las pruebas en su equipo: `dotnet test Pruebas/SistemaNotificaciones.Pruebas.csproj`.
+
+## Observabilidad (Tarea 3)
+
+```powershell
+cd Infrastructure
+docker compose up -d --build
+```
+
+| Dónde | Qué se ve |
+|---|---|
+| http://localhost:16686 | **Jaeger**: cada notificación es una sola traza, servicio por servicio (el papel de AWS X-Ray) |
+| http://localhost:5000/tablero | **Tablero**: las cinco métricas, el consumo del presupuesto de los dos SLO y el estado de las dos alarmas |
+| http://localhost:5003/slo | Los dos SLO y su consumo del presupuesto en este momento |
+
+| Archivo | Qué hace |
+|---|---|
+| `*/Observabilidad/Telemetria.cs` | OpenTelemetry en gateway, Usuarios, Plantillas, Envíos y Auditoría: spans de entrada y de salida, a Jaeger por OTLP |
+| `ApiGateway.BFF/Mensajeria/PublicadorNotificaciones.cs`, `EnviosService/Observabilidad/PropagacionTraza.cs` | Copian el `traceparent` en los atributos del mensaje SQS y lo leen al consumir: la traza **cruza la cola** |
+| `*/Observabilidad/MetricasCloudWatch.cs` | Cada 10 s publican contadores y latencias (P50, P95 y P99) con `PutMetricData` |
+| `EnviosService/Observabilidad/VentanaSlo.cs` | Consumo del presupuesto de cada SLO en una ventana de 1 minuto |
+| `ApiGateway.BFF/Observabilidad/TableroController.cs`, `wwwroot/tablero.html` | El tablero (`/tablero` y `/tablero/datos`) |
+| `Infrastructure/cloudformation/observabilidad.yml` | Observabilidad como código: tema SNS `sn-alarmas`, las dos alarmas predictivas y el dashboard de CloudWatch |
+| `Generar-Carga.ps1`, `Forzar-Alarma.ps1`, `Medir-Latencia.ps1` | Carga para el tablero, la alarma forzada (paso 5) y la medición antes y después (paso 6) |
+
+### Una notificación, una traza
+
+`POST /api/v1/notificaciones` → **gateway** → Usuarios (gRPC) → Plantillas (gRPC) → `SQS enviar` (span productor) →
+**envios** `SQS procesar` (span consumidor, hijo del productor) → Auditoría `GetDelivery` → canal EMAIL o SMS →
+Auditoría `RegisterDelivery`. Son cinco servicios en la misma traza; Auditoría también la recibe dos veces.
+
+> _Captura pendiente:_ `docs/capturas/jaeger-traza.png` (Jaeger → Service `gateway` → Find Traces → la traza de un `POST`).
+
+Para ver la traza partida (sin propagación): `$env:PROPAGAR = "false"; docker compose up -d gateway envios`.
+
+### Tablero con carga
+
+Las cinco métricas: **1** notificaciones aceptadas, **2** enviadas, **3** fallidas (DLQ), **4** tasa de éxito por canal
+y **5** latencia de entrega P50 / P95 / P99 (de que el gateway la aceptó a que el canal la envió). Además, la latencia
+del gateway P50 / P95 / P99 y el consumo del presupuesto de los dos SLO.
+`GET /metricas/notificaciones` da las mismas cifras acumuladas desde Auditoría, con P50, P95 y P99 por tipo.
+
+> _Captura pendiente:_ `docs/capturas/tablero-carga.png` (durante `.\Generar-Carga.ps1`).
+
+### Los dos SLO
+
+| SLO | Métrica | Presupuesto | Por qué ese umbral |
+|---|---|---|---|
+| **1 · Envío:** el 99 % de los intentos de envío sale bien | `IntentosFallidos / Intentos` (EnviosService) | 1 % | Un intento fallido ya cuesta 10 s de espera (el visibility timeout) aunque el reintento salga bien. 99 % deja margen a un canal externo que falla de vez en cuando, y un 30 % de fallas lo rompe enseguida |
+| **2 · Auditoría:** el 95 % de las llamadas a Auditoría responde en menos de 500 ms | `AuditoriasLentas / Auditorias` (lentas o con error) | 5 % | En el equipo Auditoría responde en pocos milisegundos; 500 ms es la mitad del timeout por intento de Polly (1 s). Pasar de ahí avisa antes de que Polly empiece a cortar llamadas |
+
+**Consumo del presupuesto** = (tasa de fallas en la ventana) / (1 − SLO). Se publica cada 10 s como
+`ConsumoPresupuestoEnvio` y `ConsumoPresupuestoAuditoria` y se ve en el tablero y en `GET :5003/slo`.
+Consumo 1 = el presupuesto dura justo el mes; **14,4** = se acaba en unos dos días. Las dos alarmas suenan con
+consumo > 14,4 en dos periodos seguidos: avisan por la **velocidad** del gasto, antes de romper el SLO.
+En el proyecto la ventana es 1 minuto y el periodo 10 s para poder verlo en clase; en AWS real serían 1 hora y 60 s.
+
+### Alarma forzada (paso 5)
+
+`.\Forzar-Alarma.ps1` pone el SMS a fallar el 30 %, envía SMS hasta que `Predictiva-SLO-Envio` pasa a `ALARM`
+(consumo ≈ 30), quita la falla y sigue hasta que vuelve a `OK`. Guarda `describe-alarms` en `docs/evidencias/`.
+
+> _Salida pendiente:_ pegar aquí `docs/evidencias/describe-alarms-ALARM.txt`.
+
+Al levantar desde cero, las dos alarmas ya existen:
+`docker exec sn-localstack awslocal cloudwatch describe-alarms --query "MetricAlarms[].AlarmName"`.
+
+### Qué cambiaría para enviar las trazas a X-Ray
+
+El código no cambia: OpenTelemetry sigue exportando por OTLP. En lugar de Jaeger se pone el **ADOT Collector**
+(AWS Distro for OpenTelemetry) con el exportador `awsxray`, y `Telemetria__Otlp` apunta a él. Hace falta además:
+el propagador de X-Ray (o dejar W3C `traceparent`, que X-Ray ya acepta), un rol de IAM con `xray:PutTraceSegments`,
+y bajar el muestreo (`Telemetria__Muestreo`, ver [COSTOS.md](COSTOS.md)). Las métricas y las alarmas ya usan el SDK
+real de CloudWatch: basta quitar `AWS__ServiceURL` y desplegar la plantilla con `Periodo=60`.
 
 ## Decisiones de diseño
 
@@ -146,6 +220,6 @@ Para correr las pruebas en su equipo: `dotnet test Pruebas/SistemaNotificaciones
 ## Pendiente
 
 - [x] R6 · Pipeline de GitHub Actions que compile, pruebe y publique la imagen de al menos un servicio (sesión 5).
-- [ ] R7 · Reporte de métricas de una página con una carga de prueba, P95 por tipo y una mejora medida (sesión 6).
+- [ ] R7 / Tarea 3 · Capturas de Jaeger y del tablero, salida de `Forzar-Alarma.ps1` y medición antes y después (`Medir-Latencia.ps1`).
 - [ ] Colección de Postman.
 - [ ] Video de 5 minutos como máximo.

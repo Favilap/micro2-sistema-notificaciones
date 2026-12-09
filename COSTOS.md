@@ -66,8 +66,10 @@ toma el gateway (la raíz) con el `traceId` y los demás servicios la heredan, a
 
 **Lentitud vista en Jaeger:** en cada `POST /api/v1/notificaciones` el gateway llama primero a Usuarios
 (`GetUser`), que consulta SQL Server, y solo después a Plantillas, porque la plantilla necesita el nombre del
-usuario. Es el único tramo antes de encolar que toca una base de datos, y se repite para el mismo usuario en
-cada notificación. _(Confirmar con la captura de Jaeger que es el span más largo del gateway.)_
+usuario. En la [traza abierta](docs/capturas/jaeger-traza.png) `GetUser` tarda 2,5 ms y `RenderTemplate` 1,0 ms:
+es la llamada gRPC más larga y la única que toca una base de datos, y se repite para el mismo usuario en cada
+notificación. (El tramo más largo del gateway es el envío a SQS, 4,8 ms, pero ese no se puede quitar: es la
+garantía de que la notificación quedó guardada antes del 202.)
 
 **Cambio:** una caché en memoria de usuarios en el gateway (`Optimizacion:CacheUsuariosSegundos`, interruptor
 `CACHE_USUARIOS` del compose). Con 30 s, la llamada a Usuarios se salta mientras dure la entrada; en Jaeger el span

@@ -9,7 +9,9 @@ Ejemplo: «avisar al usuario 2, por correo, que su pedido 1001 salió».
 
 | Nombre | Usuario de GitHub | Rol en el proyecto |
 |---|---|---|
-| _(completar)_ | _(completar)_ | _(completar)_ |
+| Roger Benavides | _(completar)_ | _(completar)_ |
+| Fabio Ávila Pérez | [Favilap](https://github.com/Favilap) | _(completar)_ |
+| Rigoberto Arroyo Alvarado | _(completar)_ | _(completar)_ |
 
 ## Arquitectura
 

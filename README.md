@@ -217,7 +217,33 @@ En el proyecto la ventana es 1 minuto y el periodo 10 s para poder verlo en clas
 Con el SMS fallando el 30 %, el consumo del presupuesto del SLO 1 subió a 16,2 (umbral 14,4) y
 `Predictiva-SLO-Envio` pasó a `ALARM`, con 0 notificaciones en la DLQ: avisó antes de que se acumularan los fallos.
 
-> _Salida pendiente:_ pegar aquí `docs/evidencias/describe-alarms-ALARM.txt` y `describe-alarms-OK.txt`.
+Salida de `.\Forzar-Alarma.ps1` (8 dic 2026, 3 SMS por segundo):
+
+```text
+Estado inicial de Predictiva-SLO-Envio: OK
+1 · SMS falla el 30 %. Enviando 3 SMS por segundo hasta que la alarma pase a ALARM…
+   7 s · con falla  · alarma OK    · consumo del presupuesto  5,3 · DLQ 0
+  22 s · con falla  · alarma OK    · consumo del presupuesto 15,7 · DLQ 0
+  28 s · con falla  · alarma OK    · consumo del presupuesto 23,9 · DLQ 0
+  35 s · con falla  · alarma ALARM · consumo del presupuesto 23,9 · DLQ 0
+2 · Falla quitada. Se sigue enviando hasta que la alarma vuelva a OK…
+   7 s · sin falla  · alarma ALARM · consumo del presupuesto 24,2 · DLQ 0
+  28 s · sin falla  · alarma ALARM · consumo del presupuesto 12,7 · DLQ 0
+  48 s · sin falla  · alarma ALARM · consumo del presupuesto  3,8 · DLQ 0
+  56 s · sin falla  · alarma OK    · consumo del presupuesto  3,8 · DLQ 0
+```
+
+`describe-alarms` en ALARM ([completo](docs/evidencias/describe-alarms-ALARM.txt)) y de vuelta en OK ([completo](docs/evidencias/describe-alarms-OK.txt)):
+
+```text
+|  Estado  |  Motivo             |  Nombre                    |
+|  OK      |  Threshold Crossed  |  Predictiva-SLO-Auditoria  |
+|  ALARM   |  Threshold Crossed  |  Predictiva-SLO-Envio      |   ← a los 35 s con la falla
+|  OK      |  Threshold Crossed  |  Predictiva-SLO-Envio      |   ← 56 s después de quitarla
+```
+
+La alarma pasó a `ALARM` a los 35 s, con la DLQ en 0: ninguna notificación había agotado sus 3 intentos. Volvió a
+`OK` cuando la ventana de 1 minuto dejó de tener fallas suficientes (consumo < 14,4 en dos periodos).
 
 Al levantar desde cero, las dos alarmas ya existen:
 `docker exec sn-localstack awslocal cloudwatch describe-alarms --query "MetricAlarms[].AlarmName"`.

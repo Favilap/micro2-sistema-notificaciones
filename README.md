@@ -163,7 +163,13 @@ docker compose up -d --build
 **envios** `SQS procesar` (span consumidor, hijo del productor) → Auditoría `GetDelivery` → canal EMAIL o SMS →
 Auditoría `RegisterDelivery`. Son cinco servicios en la misma traza; Auditoría también la recibe dos veces.
 
-> _Captura pendiente:_ `docs/capturas/jaeger-traza.png` (Jaeger → Service `gateway` → Find Traces → la traza de un `POST`).
+![Trazas en Jaeger](docs/capturas/jaeger-lista.png)
+
+Cada `gateway: POST api/v1/notificaciones` es una sola traza de 14 spans que pasa por los cinco servicios
+(gateway, usuarios, plantillas, envios y auditoria). Las de 11 spans con un error en `envios` son intentos de SMS
+que fallaron a propósito durante `Forzar-Alarma.ps1`: el reintento llega como otra recepción del mismo mensaje.
+
+> _Captura pendiente:_ `docs/capturas/jaeger-traza.png` (una traza abierta, con la cascada de spans).
 
 Para ver la traza partida (sin propagación): `$env:PROPAGAR = "false"; docker compose up -d gateway envios`.
 

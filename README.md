@@ -204,7 +204,12 @@ En el proyecto la ventana es 1 minuto y el periodo 10 s para poder verlo en clas
 `.\Forzar-Alarma.ps1` pone el SMS a fallar el 30 %, envía SMS hasta que `Predictiva-SLO-Envio` pasa a `ALARM`
 (consumo ≈ 30), quita la falla y sigue hasta que vuelve a `OK`. Guarda `describe-alarms` en `docs/evidencias/`.
 
-> _Salida pendiente:_ pegar aquí `docs/evidencias/describe-alarms-ALARM.txt`.
+![Alarma en ALARM](docs/capturas/tablero-alarma.png)
+
+Con el SMS fallando el 30 %, el consumo del presupuesto del SLO 1 subió a 16,2 (umbral 14,4) y
+`Predictiva-SLO-Envio` pasó a `ALARM`, con 0 notificaciones en la DLQ: avisó antes de que se acumularan los fallos.
+
+> _Salida pendiente:_ pegar aquí `docs/evidencias/describe-alarms-ALARM.txt` y `describe-alarms-OK.txt`.
 
 Al levantar desde cero, las dos alarmas ya existen:
 `docker exec sn-localstack awslocal cloudwatch describe-alarms --query "MetricAlarms[].AlarmName"`.

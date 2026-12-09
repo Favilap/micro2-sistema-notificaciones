@@ -169,7 +169,15 @@ Cada `gateway: POST api/v1/notificaciones` es una sola traza de 14 spans que pas
 (gateway, usuarios, plantillas, envios y auditoria). Las de 11 spans con un error en `envios` son intentos de SMS
 que fallaron a propósito durante `Forzar-Alarma.ps1`: el reintento llega como otra recepción del mismo mensaje.
 
-> _Captura pendiente:_ `docs/capturas/jaeger-traza.png` (una traza abierta, con la cascada de spans).
+![Una traza abierta](docs/capturas/jaeger-traza.png)
+
+La traza abierta muestra el cruce de la cola: `gateway SQS enviar` → `envios SQS procesar` (hijo del span del
+gateway, aunque pasaron ~100 ms en SQS) → `Canal SMS enviar` → borrar el mensaje. En esta captura Jaeger marca
+**Incomplete**: las llamadas gRPC (`GetUser`, `RenderTemplate`, `GetDelivery`, `RegisterDelivery`) aparecen sin
+padre porque el cliente gRPC abre su propio span (`Grpc.Net.Client.GrpcOut`) y no se exportaba. Ya se corrigió en
+`*/Observabilidad/Telemetria.cs` (`AddSource("Grpc.Net.Client")`): cada llamada cuelga ahora de su controlador o
+de `SQS procesar`, con el nombre `gRPC /paquete.Servicio/Método`. También se dejaron de registrar los chequeos de
+salud gRPC, que aparecían como trazas sueltas de 3 spans.
 
 Para ver la traza partida (sin propagación): `$env:PROPAGAR = "false"; docker compose up -d gateway envios`.
 

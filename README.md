@@ -163,7 +163,21 @@ docker compose up -d --build
 **envios** `SQS procesar` (span consumidor, hijo del productor) → Auditoría `GetDelivery` → canal EMAIL o SMS →
 Auditoría `RegisterDelivery`. Son cinco servicios en la misma traza; Auditoría también la recibe dos veces.
 
-> _Captura pendiente:_ `docs/capturas/jaeger-traza.png` (Jaeger → Service `gateway` → Find Traces → la traza de un `POST`).
+![Trazas en Jaeger](docs/capturas/jaeger-lista.png)
+
+Cada `gateway: POST api/v1/notificaciones` es una sola traza de 14 spans que pasa por los cinco servicios
+(gateway, usuarios, plantillas, envios y auditoria). Las de 11 spans con un error en `envios` son intentos de SMS
+que fallaron a propósito durante `Forzar-Alarma.ps1`: el reintento llega como otra recepción del mismo mensaje.
+
+![Una traza abierta](docs/capturas/jaeger-traza.png)
+
+La traza abierta muestra el cruce de la cola: `gateway SQS enviar` → `envios SQS procesar` (hijo del span del
+gateway, aunque pasaron ~100 ms en SQS) → `Canal SMS enviar` → borrar el mensaje. En esta captura Jaeger marca
+**Incomplete**: las llamadas gRPC (`GetUser`, `RenderTemplate`, `GetDelivery`, `RegisterDelivery`) aparecen sin
+padre porque el cliente gRPC abre su propio span (`Grpc.Net.Client.GrpcOut`) y no se exportaba. Ya se corrigió en
+`*/Observabilidad/Telemetria.cs` (`AddSource("Grpc.Net.Client")`): cada llamada cuelga ahora de su controlador o
+de `SQS procesar`, con el nombre `gRPC /paquete.Servicio/Método`. También se dejaron de registrar los chequeos de
+salud gRPC, que aparecían como trazas sueltas de 3 spans.
 
 Para ver la traza partida (sin propagación): `$env:PROPAGAR = "false"; docker compose up -d gateway envios`.
 
@@ -174,7 +188,11 @@ y **5** latencia de entrega P50 / P95 / P99 (de que el gateway la aceptó a que 
 del gateway P50 / P95 / P99 y el consumo del presupuesto de los dos SLO.
 `GET /metricas/notificaciones` da las mismas cifras acumuladas desde Auditoría, con P50, P95 y P99 por tipo.
 
-> _Captura pendiente:_ `docs/capturas/tablero-carga.png` (durante `.\Generar-Carga.ps1`).
+![Tablero con carga](docs/capturas/tablero-carga.png)
+
+Con carga (`.\Generar-Carga.ps1`, 3 por segundo): 29 aceptadas y 28 enviadas en el periodo, 0 en la DLQ, 100 % de éxito
+en EMAIL y SMS, latencia de entrega P50 / P95 / P99 = 208 / 308 / 337 ms, gateway 46 / 111 / 120 ms. Los dos SLO
+gastan 0 y 0,3 veces su presupuesto, y las dos alarmas están en `OK`.
 
 ### Los dos SLO
 
@@ -194,7 +212,38 @@ En el proyecto la ventana es 1 minuto y el periodo 10 s para poder verlo en clas
 `.\Forzar-Alarma.ps1` pone el SMS a fallar el 30 %, envía SMS hasta que `Predictiva-SLO-Envio` pasa a `ALARM`
 (consumo ≈ 30), quita la falla y sigue hasta que vuelve a `OK`. Guarda `describe-alarms` en `docs/evidencias/`.
 
-> _Salida pendiente:_ pegar aquí `docs/evidencias/describe-alarms-ALARM.txt`.
+![Alarma en ALARM](docs/capturas/tablero-alarma.png)
+
+Con el SMS fallando el 30 %, el consumo del presupuesto del SLO 1 subió a 16,2 (umbral 14,4) y
+`Predictiva-SLO-Envio` pasó a `ALARM`, con 0 notificaciones en la DLQ: avisó antes de que se acumularan los fallos.
+
+Salida de `.\Forzar-Alarma.ps1` (8 dic 2026, 3 SMS por segundo):
+
+```text
+Estado inicial de Predictiva-SLO-Envio: OK
+1 · SMS falla el 30 %. Enviando 3 SMS por segundo hasta que la alarma pase a ALARM…
+   7 s · con falla  · alarma OK    · consumo del presupuesto  5,3 · DLQ 0
+  22 s · con falla  · alarma OK    · consumo del presupuesto 15,7 · DLQ 0
+  28 s · con falla  · alarma OK    · consumo del presupuesto 23,9 · DLQ 0
+  35 s · con falla  · alarma ALARM · consumo del presupuesto 23,9 · DLQ 0
+2 · Falla quitada. Se sigue enviando hasta que la alarma vuelva a OK…
+   7 s · sin falla  · alarma ALARM · consumo del presupuesto 24,2 · DLQ 0
+  28 s · sin falla  · alarma ALARM · consumo del presupuesto 12,7 · DLQ 0
+  48 s · sin falla  · alarma ALARM · consumo del presupuesto  3,8 · DLQ 0
+  56 s · sin falla  · alarma OK    · consumo del presupuesto  3,8 · DLQ 0
+```
+
+`describe-alarms` en ALARM ([completo](docs/evidencias/describe-alarms-ALARM.txt)) y de vuelta en OK ([completo](docs/evidencias/describe-alarms-OK.txt)):
+
+```text
+|  Estado  |  Motivo             |  Nombre                    |
+|  OK      |  Threshold Crossed  |  Predictiva-SLO-Auditoria  |
+|  ALARM   |  Threshold Crossed  |  Predictiva-SLO-Envio      |   ← a los 35 s con la falla
+|  OK      |  Threshold Crossed  |  Predictiva-SLO-Envio      |   ← 56 s después de quitarla
+```
+
+La alarma pasó a `ALARM` a los 35 s, con la DLQ en 0: ninguna notificación había agotado sus 3 intentos. Volvió a
+`OK` cuando la ventana de 1 minuto dejó de tener fallas suficientes (consumo < 14,4 en dos periodos).
 
 Al levantar desde cero, las dos alarmas ya existen:
 `docker exec sn-localstack awslocal cloudwatch describe-alarms --query "MetricAlarms[].AlarmName"`.
@@ -222,6 +271,6 @@ real de CloudWatch: basta quitar `AWS__ServiceURL` y desplegar la plantilla con 
 ## Pendiente
 
 - [x] R6 · Pipeline de GitHub Actions que compile, pruebe y publique la imagen de al menos un servicio (sesión 5).
-- [ ] R7 / Tarea 3 · Capturas de Jaeger y del tablero, salida de `Forzar-Alarma.ps1` y medición antes y después (`Medir-Latencia.ps1`).
+- [x] R7 / Tarea 3 · Trazas, tablero, SLO, alarmas, costos y mejora medida (caché de usuarios: P50 −12 %, P99 −26 %, ver [COSTOS.md](COSTOS.md)).
 - [ ] Colección de Postman.
 - [ ] Video de 5 minutos como máximo.

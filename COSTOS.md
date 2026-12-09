@@ -66,8 +66,10 @@ toma el gateway (la raíz) con el `traceId` y los demás servicios la heredan, a
 
 **Lentitud vista en Jaeger:** en cada `POST /api/v1/notificaciones` el gateway llama primero a Usuarios
 (`GetUser`), que consulta SQL Server, y solo después a Plantillas, porque la plantilla necesita el nombre del
-usuario. Es el único tramo antes de encolar que toca una base de datos, y se repite para el mismo usuario en
-cada notificación. _(Confirmar con la captura de Jaeger que es el span más largo del gateway.)_
+usuario. En la [traza abierta](docs/capturas/jaeger-traza.png) `GetUser` tarda 2,5 ms y `RenderTemplate` 1,0 ms:
+es la llamada gRPC más larga y la única que toca una base de datos, y se repite para el mismo usuario en cada
+notificación. (El tramo más largo del gateway es el envío a SQS, 4,8 ms, pero ese no se puede quitar: es la
+garantía de que la notificación quedó guardada antes del 202.)
 
 **Cambio:** una caché en memoria de usuarios en el gateway (`Optimizacion:CacheUsuariosSegundos`, interruptor
 `CACHE_USUARIOS` del compose). Con 30 s, la llamada a Usuarios se salta mientras dure la entrada; en Jaeger el span
@@ -84,11 +86,20 @@ cd Infrastructure; $env:CACHE_USUARIOS = "30"; docker compose up -d gateway; cd 
 
 | Latencia de `POST /api/v1/notificaciones` | Antes (sin caché) | Después (caché 30 s) | Cambio |
 |---|---|---|---|
-| P50 | _pendiente_ | _pendiente_ | |
-| P95 | _pendiente_ | _pendiente_ | |
-| P99 | _pendiente_ | _pendiente_ | |
+| Promedio | 47,7 ms | 42,7 ms | −10,5 % |
+| P50 | 39,0 ms | 34,3 ms | **−12,1 %** |
+| P95 | 95,1 ms | 93,7 ms | −1,5 % |
+| P99 | 163,4 ms | 121,4 ms | **−25,7 %** |
+| Máximo | 218,4 ms | 223,7 ms | +2,4 % |
+| Errores | 0 de 200 | 0 de 200 | |
 
-_Los valores salen de `docs/medidas/antes.json` y `docs/medidas/despues.json`._
+Medido el 8 de diciembre de 2026 en el mismo equipo, con 200 `POST` cada vez
+([antes.json](docs/medidas/antes.json), [despues.json](docs/medidas/despues.json)).
+
+**Lectura:** la caché quita unos 5 ms de la solicitud típica (P50), que es lo que costaba ir a Usuarios y a SQL
+Server, y recorta la cola lenta (P99, −42 ms): sin la llamada a Usuarios hay un tramo menos que puede tardar.
+El P95 y el máximo casi no cambian; ahí pesan la cola SQS y el arranque en frío de las conexiones, que la caché no
+toca. Es una sola corrida de cada lado: diferencias de pocos milisegundos en el P95 y el máximo están dentro del ruido.
 
 ## Fuentes
 

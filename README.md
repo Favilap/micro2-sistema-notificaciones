@@ -174,7 +174,11 @@ y **5** latencia de entrega P50 / P95 / P99 (de que el gateway la aceptó a que 
 del gateway P50 / P95 / P99 y el consumo del presupuesto de los dos SLO.
 `GET /metricas/notificaciones` da las mismas cifras acumuladas desde Auditoría, con P50, P95 y P99 por tipo.
 
-> _Captura pendiente:_ `docs/capturas/tablero-carga.png` (durante `.\Generar-Carga.ps1`).
+![Tablero con carga](docs/capturas/tablero-carga.png)
+
+Con carga (`.\Generar-Carga.ps1`, 3 por segundo): 29 aceptadas y 28 enviadas en el periodo, 0 en la DLQ, 100 % de éxito
+en EMAIL y SMS, latencia de entrega P50 / P95 / P99 = 208 / 308 / 337 ms, gateway 46 / 111 / 120 ms. Los dos SLO
+gastan 0 y 0,3 veces su presupuesto, y las dos alarmas están en `OK`.
 
 ### Los dos SLO
 

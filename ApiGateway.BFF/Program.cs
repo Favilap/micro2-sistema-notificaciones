@@ -3,13 +3,16 @@
 //   Adentro: gRPC (HTTP/2) con Usuarios (7002), Plantillas (7005) y Auditoría (7006) (R2),
 //            y SQS para la cola «notificaciones-envios» (R3).
 //   R5: cada cliente gRPC lleva Polly (reintento + circuit breaker + timeout); /health/live y /health/ready.
+//   Tarea 3: trazas a Jaeger, métricas a CloudWatch (LocalStack) y el tablero en /tablero.
 using System.Text;
 using System.Threading.RateLimiting;
+using Amazon.CloudWatch;
 using Amazon.Runtime;
 using Amazon.SQS;
 using ApiGateway.BFF.Errores;
 using ApiGateway.BFF.Mensajeria;
 using ApiGateway.BFF.Metricas;
+using ApiGateway.BFF.Observabilidad;
 using ApiGateway.BFF.Resiliencia;
 using ApiGateway.BFF.Salud;
 using ApiGateway.BFF.Seguridad;
@@ -73,6 +76,15 @@ builder.Services.AddSingleton<IAmazonSQS>(_ => new AmazonSQSClient(
     new BasicAWSCredentials("test", "test"),
     new AmazonSQSConfig { ServiceURL = config["AWS:ServiceURL"], AuthenticationRegion = config["AWS:Region"] }));
 builder.Services.AddSingleton<PublicadorNotificaciones>();
+
+// ── Tarea 3 · Observabilidad: trazas (Jaeger), métricas (CloudWatch) y caché opcional de usuarios ──
+builder.Services.AgregarTelemetria(config, "gateway");
+builder.Services.AddSingleton<IAmazonCloudWatch>(_ => new AmazonCloudWatchClient(
+    new BasicAWSCredentials("test", "test"),
+    new AmazonCloudWatchConfig { ServiceURL = config["AWS:ServiceURL"], AuthenticationRegion = config["AWS:Region"] }));
+builder.Services.AddSingleton<MetricasCloudWatch>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MetricasCloudWatch>());
+builder.Services.AddMemoryCache();   // Optimizacion:CacheUsuariosSegundos (paso 6 de la Tarea 3)
 
 // ── JWT propio: el gateway emite el token y lo valida ─────────────────────
 builder.Services.AddSingleton<TokenService>();
@@ -164,9 +176,11 @@ salud.AddCheck("plantillas", new SaludServicioGrpc(config["GrpcServicios:Plantil
 salud.AddCheck("auditoria", new SaludServicioGrpc(config["GrpcServicios:Auditoria"]!), tags: ["ready"]);
 
 var app = builder.Build();
+app.Services.GetRequiredService<MetricasCloudWatch>().Declarar("NotificacionesAceptadas", "Errores5xx");
 
 app.UseExceptionHandler();
 app.UseMiddleware<MetricasRestMiddleware>();   // mide cada solicitud REST que entra
+app.UseMiddleware<MedirNotificacionesMiddleware>();   // Tarea 3: latencia de POST /api/v1/notificaciones → CloudWatch
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseAuthentication();

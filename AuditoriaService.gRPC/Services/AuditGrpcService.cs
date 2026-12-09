@@ -116,7 +116,9 @@ public class AuditGrpcService(AuditoriaDbContext db, ILogger<AuditGrpcService> l
             {
                 Type = g.Key, Count = lat.Count,
                 LatencyAvgMs = Math.Round(lat.Average(), 1),
+                LatencyP50Ms = Math.Round(Percentil(lat, 0.50), 1),
                 LatencyP95Ms = Math.Round(Percentil(lat, 0.95), 1),
+                LatencyP99Ms = Math.Round(Percentil(lat, 0.99), 1),
             });
         }
         return reply;

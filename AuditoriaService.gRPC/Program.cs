@@ -2,6 +2,7 @@
 using AuditoriaService.gRPC.Data;
 using AuditoriaService.gRPC.Services;
 using Microsoft.EntityFrameworkCore;
+using AuditoriaService.gRPC.Observabilidad;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -17,6 +18,7 @@ builder.Services.AddDbContext<AuditoriaDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("SqlServer")));
 
 builder.Services.AddGrpc(options => options.EnableDetailedErrors = true);
+builder.Services.AgregarTelemetria(builder.Configuration, "auditoria");   // Tarea 3: trazas a Jaeger
 builder.Services.AddGrpcReflection();
 builder.Services.AddGrpcHealthChecks(o => o.UseHealthChecksCache = false)
     .AddCheck("proceso", () => Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy());

@@ -8,10 +8,14 @@
 //     POST /simulacion/canales?canal=SMS&caido=true         → ese canal falla siempre (reintentos y DLQ)
 //     POST /simulacion/canales?canal=EMAIL&tasaFallo=0.3    → falla el 30 % al azar (tasa de éxito por canal, R7)
 //     POST /dlq/reprocesar                                  → devuelve los mensajes de la DLQ a la cola
+//     GET  /slo                                             → Tarea 3: los dos SLO y el consumo de su presupuesto
+//   Tarea 3: trazas a Jaeger (Observabilidad/Telemetria.cs) y métricas a CloudWatch cada 10 s, con los dos SLO.
+using Amazon.CloudWatch;
 using Amazon.Runtime;
 using Amazon.SQS;
 using EnviosService.Canales;
 using EnviosService.Mensajeria;
+using EnviosService.Observabilidad;
 using EnviosService.Resiliencia;
 using Notificaciones.Auditoria;
 using Serilog;
@@ -48,7 +52,32 @@ builder.Services.AddSingleton<ControlDuplicados>();
 builder.Services.AddSingleton<ReprocesadorDlq>();
 builder.Services.AddHostedService<ConsumidorEnvios>();
 
+// ── Tarea 3 · Observabilidad ──────────────────────────────────────────────
+builder.Services.AgregarTelemetria(config, "envios");
+builder.Services.AddSingleton<IAmazonCloudWatch>(_ => new AmazonCloudWatchClient(
+    new BasicAWSCredentials("test", "test"),
+    new AmazonCloudWatchConfig { ServiceURL = config["AWS:ServiceURL"], AuthenticationRegion = config["AWS:Region"] }));
+builder.Services.AddSingleton<MetricasCloudWatch>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MetricasCloudWatch>());
+
 var app = builder.Build();
+
+// Tarea 3 · los dos SLO y su consumo del presupuesto de error (README, sección «Observabilidad»).
+//   SLO 1 · envío:     el 99 % de los intentos de envío sale bien          (malo = el canal falló)
+//   SLO 2 · auditoría: el 95 % de las llamadas a Auditoría tarda < 500 ms   (malo = lenta o con error)
+var sloEnvio = new VentanaSlo(config.GetValue("Slo:Envio", 0.99));
+var sloAuditoria = new VentanaSlo(config.GetValue("Slo:Auditoria", 0.95));
+var ultimoConsumo = new Dictionary<string, double> { ["envio"] = 0, ["auditoria"] = 0 };
+var metricas = app.Services.GetRequiredService<MetricasCloudWatch>();
+metricas.Declarar("Intentos", "IntentosFallidos", "IntentosEMAIL", "IntentosFallidosEMAIL", "IntentosSMS", "IntentosFallidosSMS",
+    "NotificacionesEnviadas", "NotificacionesFallidas", "Auditorias", "AuditoriasLentas");
+metricas.Derivadas = v =>
+{
+    double envio = sloEnvio.Consumo(v.GetValueOrDefault("IntentosFallidos"), v.GetValueOrDefault("Intentos"));
+    double auditoria = sloAuditoria.Consumo(v.GetValueOrDefault("AuditoriasLentas"), v.GetValueOrDefault("Auditorias"));
+    lock (ultimoConsumo) { ultimoConsumo["envio"] = envio; ultimoConsumo["auditoria"] = auditoria; }
+    return [("ConsumoPresupuestoEnvio", envio), ("ConsumoPresupuestoAuditoria", auditoria)];
+};
 
 app.MapGet("/health", () => Results.Ok(new { estado = "ok", servicio = "EnviosService" }));
 app.MapGet("/enviadas", (BandejaSalida b) => Results.Ok(b.Todas));
@@ -65,6 +94,18 @@ app.MapPost("/simulacion/canales", (string canal, bool? caido, double? tasaFallo
     log.LogWarning("Simulación {Canal}: {Estado}", canal,
         caido == true ? "CAÍDO (cada envío falla)" : $"funcionando, falla el {(tasaFallo ?? 0) * 100:0} % al azar");
     return Results.Ok(s.Resumen());
+});
+
+app.MapGet("/slo", () =>
+{
+    lock (ultimoConsumo)
+        return Results.Ok(new object[]
+        {
+            new { slo = "envio", objetivo = sloEnvio.Slo, descripcion = "intentos de envío que salen bien",
+                  consumoPresupuesto = Math.Round(ultimoConsumo["envio"], 2), alarmaSi = "> 14.4 dos periodos seguidos" },
+            new { slo = "auditoria", objetivo = sloAuditoria.Slo, descripcion = "llamadas a Auditoría en menos de 500 ms",
+                  consumoPresupuesto = Math.Round(ultimoConsumo["auditoria"], 2), alarmaSi = "> 14.4 dos periodos seguidos" },
+        });
 });
 
 app.MapPost("/dlq/reprocesar", async (ReprocesadorDlq dlq, CancellationToken ct) =>

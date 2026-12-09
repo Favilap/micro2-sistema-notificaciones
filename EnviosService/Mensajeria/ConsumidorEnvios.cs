@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using EnviosService.Canales;
+using EnviosService.Observabilidad;
 using Grpc.Core;
 using Notificaciones.Auditoria;
 
@@ -12,14 +14,19 @@ namespace EnviosService.Mensajeria;
 // Si el envío falla, el mensaje NO se borra: SQS lo entrega otra vez cuando vence el visibility timeout (10 s).
 // En el intento 3 (maxReceiveCount de la cola) se registra FALLIDA en Auditoría y SQS lo pasa a la DLQ.
 // Los mensajes de una recepción (hasta 10) se procesan en paralelo: cien solicitudes seguidas se vacían rápido.
+// Tarea 3: cada mensaje abre un span «consumidor» HIJO del span del gateway (el traceparent viaja en el mensaje),
+// y cada intento, envío y llamada a Auditoría alimenta las métricas de CloudWatch y los dos SLO.
 public class ConsumidorEnvios(
     IAmazonSQS sqs,
     IConfiguration config,
     IEnumerable<ICanal> canales,
     ControlDuplicados duplicados,
     AuditService.AuditServiceClient auditoria,
+    MetricasCloudWatch metricas,
     ILogger<ConsumidorEnvios> log) : BackgroundService
 {
+    private readonly bool _propagar = PropagacionTraza.Activa(config);
+    private readonly double _umbralAuditoriaMs = config.GetValue("Slo:AuditoriaUmbralMs", 500.0);
     private readonly Dictionary<string, ICanal> _canales = canales.ToDictionary(c => c.Nombre, StringComparer.OrdinalIgnoreCase);
     private readonly int _maxIntentos = config.GetValue("Mensajeria:MaxIntentos", 3);   // = maxReceiveCount de la cola
 
@@ -38,6 +45,7 @@ public class ConsumidorEnvios(
                     MaxNumberOfMessages = 10,
                     WaitTimeSeconds = 20,                                       // long polling
                     MessageSystemAttributeNames = ["ApproximateReceiveCount"],  // en qué intento va
+                    MessageAttributeNames = ["All"],                            // Tarea 3: trae el traceparent
                 }, ct);
                 await Task.WhenAll((resp.Messages ?? []).Select(m => Procesar(url, m, ct)));
             }
@@ -53,6 +61,8 @@ public class ConsumidorEnvios(
     private async Task Procesar(string url, Message m, CancellationToken ct)
     {
         int intento = m.Attributes is not null && m.Attributes.TryGetValue("ApproximateReceiveCount", out var c) ? int.Parse(c) : 1;
+        using var span = PropagacionTraza.IniciarConsumo("SQS procesar notificaciones-envios", m, _propagar);
+        span?.SetTag("notificacion.intento", intento);
 
         NotificacionSolicitada? n;
         try { n = JsonSerializer.Deserialize<NotificacionSolicitada>(m.Body); }
@@ -61,8 +71,13 @@ public class ConsumidorEnvios(
         {
             // Un mensaje ilegible nunca se va a poder procesar: no se borra, y tras 3 intentos queda en la DLQ.
             log.LogError("Mensaje ilegible o con canal desconocido (intento {Intento}); no se borra: {Cuerpo}", intento, m.Body);
+            span?.SetStatus(ActivityStatusCode.Error, "mensaje ilegible");
             return;
         }
+
+        span?.SetTag("notificacion.id", n.EventId);
+        span?.SetTag("notificacion.canal", n.Channel);
+        span?.SetTag("notificacion.tipo", n.Type);
 
         try
         {
@@ -84,14 +99,23 @@ public class ConsumidorEnvios(
             }
 
             // ── Envío ──────────────────────────────────────────────────────────
+            // SLO 1 (envío): cada intento cuenta; un intento fallido gasta presupuesto aunque el reintento salga bien.
+            string nombreCanal = canal.Nombre.ToUpperInvariant();
+            metricas.Contar("Intentos");
+            metricas.Contar($"Intentos{nombreCanal}");
             try
             {
-                await canal.EnviarAsync(n, ct);
+                using (Telemetria.Actividades.StartActivity($"Canal {nombreCanal} enviar"))
+                    await canal.EnviarAsync(n, ct);
             }
             catch (CanalNoDisponibleException ex)
             {
+                metricas.Contar("IntentosFallidos");
+                metricas.Contar($"IntentosFallidos{nombreCanal}");
+                span?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 if (intento >= _maxIntentos)
                 {
+                    metricas.Contar("NotificacionesFallidas");
                     await Registrar(n, DeliveryStatus.Failed, intento, ex.Message, DateTime.UtcNow, ct);
                     log.LogError("Notificación {Id}: intento {Intento} de {Max} falló ({Motivo}). Registrada FALLIDA: va a la DLQ.",
                         n.EventId, intento, _maxIntentos, ex.Message);
@@ -105,11 +129,15 @@ public class ConsumidorEnvios(
             // Primero se anota en memoria: si Auditoría falla ahora, la próxima entrega NO reenvía el mensaje.
             var enviadaEl = DateTime.UtcNow;
             duplicados.Marcar(n.EventId, enviadaEl);
+            metricas.Contar("NotificacionesEnviadas");
+            metricas.RegistrarLatencia("LatenciaEntrega",
+                (enviadaEl - DateTime.SpecifyKind(n.RequestedAt, DateTimeKind.Utc)).TotalMilliseconds);
             await Registrar(n, DeliveryStatus.Sent, intento, null, enviadaEl, ct);
             await Borrar(url, m, ct);
         }
         catch (RpcException ex)
         {
+            span?.SetStatus(ActivityStatusCode.Error, $"Auditoría: {ex.StatusCode}");
             // Auditoría no respondió (después de los reintentos de Polly o con el circuito abierto): no se borra.
             log.LogError("Notificación {Id}: Auditoría no responde ({Codigo}). El mensaje vuelve a la cola.", n.EventId, ex.StatusCode);
         }
@@ -119,15 +147,32 @@ public class ConsumidorEnvios(
     {
         try
         {
-            var r = await auditoria.GetDeliveryAsync(new GetDeliveryRequest { NotificationId = id }, cancellationToken: ct);
+            var r = await MedirAuditoria(() => auditoria.GetDeliveryAsync(new GetDeliveryRequest { NotificationId = id }, cancellationToken: ct).ResponseAsync);
             return r.Status == DeliveryStatus.Sent;
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound) { return false; }
     }
 
+    // SLO 2 (auditoría): cada llamada a Auditoría cuenta; es «mala» si tarda el umbral (500 ms) o más, o si falla.
+    // Un NotFound es una respuesta válida (la notificación todavía no está registrada), no una falla.
+    private async Task<T> MedirAuditoria<T>(Func<Task<T>> llamada)
+    {
+        var reloj = Stopwatch.StartNew();
+        bool mala = false;
+        try { return await llamada(); }
+        catch (RpcException ex) when (ex.StatusCode != StatusCode.NotFound) { mala = true; throw; }
+        finally
+        {
+            double ms = reloj.Elapsed.TotalMilliseconds;
+            metricas.Contar("Auditorias");
+            if (mala || ms >= _umbralAuditoriaMs) metricas.Contar("AuditoriasLentas");
+            metricas.RegistrarLatencia("LatenciaAuditoria", ms);
+        }
+    }
+
     private async Task Registrar(NotificacionSolicitada n, DeliveryStatus estado, int intento, string? error, DateTime completada,
         CancellationToken ct) =>
-        await auditoria.RegisterDeliveryAsync(new RegisterDeliveryRequest
+        await MedirAuditoria(() => auditoria.RegisterDeliveryAsync(new RegisterDeliveryRequest
         {
             NotificationId = n.EventId,
             UserId = n.UserId,
@@ -140,7 +185,7 @@ public class ConsumidorEnvios(
             Error = error ?? "",
             RequestedAt = DateTime.SpecifyKind(n.RequestedAt, DateTimeKind.Utc).ToString("O"),
             CompletedAt = completada.ToString("O"),
-        }, cancellationToken: ct);
+        }, cancellationToken: ct).ResponseAsync);
 
     // Borrar = confirmar a SQS que el mensaje ya se procesó (con el ReceiptHandle de ESTA recepción).
     private Task Borrar(string url, Message m, CancellationToken ct) => sqs.DeleteMessageAsync(url, m.ReceiptHandle, ct);

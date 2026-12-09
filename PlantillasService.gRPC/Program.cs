@@ -1,5 +1,6 @@
 // PlantillasService.gRPC · puerto 7005 (HTTP/2) · sin base de datos: las plantillas viven en CatalogoPlantillas.
 using PlantillasService.gRPC.Services;
+using PlantillasService.gRPC.Observabilidad;
 using Serilog;
 
 Log.Logger = new LoggerConfiguration()
@@ -13,6 +14,7 @@ builder.Host.UseSerilog();
 
 builder.Services.AddSingleton<CatalogoPlantillas>();
 builder.Services.AddGrpc(options => options.EnableDetailedErrors = true);
+builder.Services.AgregarTelemetria(builder.Configuration, "plantillas");   // Tarea 3: trazas a Jaeger
 builder.Services.AddGrpcReflection();
 builder.Services.AddGrpcHealthChecks(o => o.UseHealthChecksCache = false)
     .AddCheck("proceso", () => Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy());

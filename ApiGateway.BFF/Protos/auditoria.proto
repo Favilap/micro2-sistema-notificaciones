@@ -100,4 +100,6 @@ message TypeStats {
   int64 count = 2;
   double latency_avg_ms = 3;
   double latency_p95_ms = 4;    // el 95 % de las notificaciones de este tipo tardó esto o menos
+  double latency_p50_ms = 5;    // Tarea 3: la mitad tardó esto o menos (mediana)
+  double latency_p99_ms = 6;    // Tarea 3: el 99 % tardó esto o menos (lo que sufre 1 de cada 100)
 }

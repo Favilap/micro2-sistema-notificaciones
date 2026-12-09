@@ -17,6 +17,11 @@
     <PackageReference Include="Grpc.AspNetCore.HealthChecks" Version="2.84.0" />
     <PackageReference Include="Grpc.AspNetCore.Server.Reflection" Version="2.84.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
+    <!-- Tarea 3 · trazas con OpenTelemetry, exportadas a Jaeger por OTLP -->
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
   </ItemGroup>
 
 </Project>

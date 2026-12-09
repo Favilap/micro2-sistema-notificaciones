@@ -1,0 +1,11 @@
+{
+  "etiqueta": "antes",
+  "fecha": "2026-12-08T21:23:08",
+  "solicitudes": 200,
+  "errores": 0,
+  "promedioMs": 47.7,
+  "p50Ms": 39.0,
+  "p95Ms": 95.1,
+  "p99Ms": 163.4,
+  "maximoMs": 218.4
+}

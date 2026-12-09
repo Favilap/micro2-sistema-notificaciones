@@ -271,6 +271,6 @@ real de CloudWatch: basta quitar `AWS__ServiceURL` y desplegar la plantilla con 
 ## Pendiente
 
 - [x] R6 · Pipeline de GitHub Actions que compile, pruebe y publique la imagen de al menos un servicio (sesión 5).
-- [ ] R7 / Tarea 3 · Capturas de Jaeger y del tablero, salida de `Forzar-Alarma.ps1` y medición antes y después (`Medir-Latencia.ps1`).
+- [x] R7 / Tarea 3 · Trazas, tablero, SLO, alarmas, costos y mejora medida (caché de usuarios: P50 −12 %, P99 −26 %, ver [COSTOS.md](COSTOS.md)).
 - [ ] Colección de Postman.
 - [ ] Video de 5 minutos como máximo.

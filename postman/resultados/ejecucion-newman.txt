@@ -1,0 +1,429 @@
+Ejecución: 2026-12-09 19:07:08 · Newman 6.2.3 · Docker 29.8.0
+
+
+══ 1-funcional ══
+newman
+
+Sistema de Notificaciones · Microservicios II
+
+□ 00 · Preparación
+└ Gateway vivo
+  GET http://localhost:5000/health [200 OK, 191B, 28ms]
+  √  200 OK
+  √  Responde ApiGateway.BFF
+
+└ EnviosService vivo
+  GET http://localhost:5003/health [200 OK, 190B, 7ms]
+  √  200 OK
+  √  Responde EnviosService
+
+└ Canal EMAIL funcionando
+  POST http://localhost:5003/simulacion/canales?canal=EMAIL&caido=false [200 OK, 239B, 4ms]
+  √  200 OK
+
+└ Canal SMS funcionando
+  POST http://localhost:5003/simulacion/canales?canal=SMS&caido=false [200 OK, 239B, 3ms]
+  √  200 OK
+
+□ 01 · Autenticación (JWT)
+└ Clave incorrecta → 401
+  POST http://localhost:5000/api/auth/login [401 Unauthorized, 197B, 4ms]
+  √  401 Unauthorized
+  √  No dice si el correo existe
+
+└ Login Cliente → token
+  POST http://localhost:5000/api/auth/login [200 OK, 567B, 3ms]
+  √  200 OK
+  √  Devuelve un JWT
+  √  Rol Cliente
+
+└ Login Admin → token
+  POST http://localhost:5000/api/auth/login [200 OK, 564B, 3ms]
+  √  200 OK
+  √  Rol Admin
+
+□ 02 · Usuarios (gateway → UserService.gRPC)
+└ Cliente ve su propio usuario → 200
+  GET http://localhost:5000/api/v1/usuarios/2 [200 OK, 259B, 6ms]
+  √  200 OK
+  √  Es el usuario 2
+  √  Trae correo y nombre
+
+└ Cliente pide otro usuario → 403
+  GET http://localhost:5000/api/v1/usuarios/1 [403 Forbidden, 99B, 2ms]
+  √  403 Forbidden
+
+└ Admin pide un usuario que no existe → 404
+  GET http://localhost:5000/api/v1/usuarios/9999 [404 Not Found, 341B, 6ms]
+  √  404 Not Found (NotFound de gRPC traducido)
+  √  Indica el código gRPC
+
+└ Usuario sin token → 401
+  GET http://localhost:5000/api/v1/usuarios/2 [401 Unauthorized, 128B, 2ms]
+  √  401 Unauthorized
+
+□ 03 · Validaciones y errores
+└ Notificación sin token → 401
+  POST http://localhost:5000/api/v1/notificaciones [401 Unauthorized, 128B, 2ms]
+  √  401 Unauthorized
+
+└ Canal inválido (FAX) → 400
+  POST http://localhost:5000/api/v1/notificaciones [400 Bad Request, 408B, 3ms]
+  √  400 Bad Request
+  √  El error menciona el canal
+
+└ Falta la variable «dias» → 400 (Plantillas)
+  POST http://localhost:5000/api/v1/notificaciones [400 Bad Request, 387B, 23ms]
+  √  400 Bad Request
+  √  El error nombra la variable que falta
+
+└ Usuario inexistente → 404 (Usuarios)
+  POST http://localhost:5000/api/v1/notificaciones [404 Not Found, 341B, 5ms]
+  √  404 Not Found
+
+└ Tipo de notificación inexistente → 404 (Plantillas)
+  POST http://localhost:5000/api/v1/notificaciones [404 Not Found, 353B, 9ms]
+  √  404 Not Found
+
+└ Id de consulta inválido → 400
+  GET http://localhost:5000/api/v1/notificaciones/no-es-un-guid [400 Bad Request, 253B, 2ms]
+  √  400 Bad Request
+
+□ 04 · Punta a punta por EMAIL
+└ Pedir notificación EMAIL → 202
+  POST http://localhost:5000/api/v1/notificaciones [202 Accepted, 444B, 19ms]
+  √  202 Accepted
+  √  Estado PENDIENTE (todavía en la cola)
+  √  Plantilla PEDIDO_ENVIADO/EMAIL
+  √  Encabezado Location con la consulta
+
+└ Consultar hasta ENVIADA (EMAIL)
+  GET http://localhost:5000/api/v1/notificaciones/bb3b751d-985b-4688-884d-52e60396e912 [200 OK, 359B, 5ms]
+
+Attempting to set next request to afa4655e-aac1-41e2-bb68-fc60af3f2931
+
+└ Consultar hasta ENVIADA (EMAIL)
+  GET http://localhost:5000/api/v1/notificaciones/bb3b751d-985b-4688-884d-52e60396e912 [200 OK, 437B, 4ms]
+  √  200 OK
+  √  Estado final ENVIADA (después de 2 consultas)
+  √  Es la misma notificación
+  √  Entregada en el primer intento
+  √  Canal EMAIL y latencia medida
+
+└ La bandeja del canal tiene el mensaje
+  GET http://localhost:5003/enviadas [200 OK, 23.68kB, 4ms]
+  √  200 OK
+  √  Salió exactamente una vez
+
+□ 05 · Punta a punta por SMS (segundo canal)
+└ Pedir código por SMS → 202
+  POST http://localhost:5000/api/v1/notificaciones [202 Accepted, 450B, 15ms]
+  √  202 Accepted
+  √  Plantilla CODIGO_VERIFICACION/SMS
+
+└ Consultar hasta ENVIADA (SMS)
+  GET http://localhost:5000/api/v1/notificaciones/5fd38f12-e8f6-4c91-9679-89de96019bd6 [200 OK, 442B, 6ms]
+  √  200 OK
+  √  Estado final ENVIADA (después de 1 consultas)
+  √  Es la misma notificación
+  √  Canal SMS
+
+□ 06 · Fallo que llega a la DLQ y reproceso
+└ Hacer caer el canal SMS
+  POST http://localhost:5003/simulacion/canales?canal=SMS&caido=true [200 OK, 238B, 3ms]
+  √  200 OK
+
+└ Pedir SMS → 202 (se acepta igual)
+  POST http://localhost:5000/api/v1/notificaciones [202 Accepted, 432B, 18ms]
+  √  202 Accepted: el cliente no espera al canal
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 4ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 6ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 359B, 5ms]
+
+Attempting to set next request to 1afbeb39-1bca-4976-b17e-a8013cf722e9
+
+└ Consultar hasta FALLIDA (3 intentos)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 476B, 5ms]
+  √  200 OK
+  √  Estado final FALLIDA (después de 12 consultas)
+  √  Es la misma notificación
+  √  Falló en el intento 3
+  √  Registra el error del canal
+
+└ El mensaje está en la DLQ
+  GET http://localhost:5003/colas [200 OK, 309B, 10ms]
+
+Attempting to set next request to 3ea09221-7979-4553-ac37-c6c4594e66ba
+
+└ El mensaje está en la DLQ
+  GET http://localhost:5003/colas [200 OK, 309B, 9ms]
+
+Attempting to set next request to 3ea09221-7979-4553-ac37-c6c4594e66ba
+
+└ El mensaje está en la DLQ
+  GET http://localhost:5003/colas [200 OK, 309B, 11ms]
+
+Attempting to set next request to 3ea09221-7979-4553-ac37-c6c4594e66ba
+
+└ El mensaje está en la DLQ
+  GET http://localhost:5003/colas [200 OK, 309B, 12ms]
+
+Attempting to set next request to 3ea09221-7979-4553-ac37-c6c4594e66ba
+
+└ El mensaje está en la DLQ
+  GET http://localhost:5003/colas [200 OK, 309B, 11ms]
+
+Attempting to set next request to 3ea09221-7979-4553-ac37-c6c4594e66ba
+
+└ El mensaje está en la DLQ
+  GET http://localhost:5003/colas [200 OK, 309B, 10ms]
+  √  200 OK
+  √  Hay al menos 1 mensaje en notificaciones-envios-dlq (1)
+
+└ Reparar el canal SMS
+  POST http://localhost:5003/simulacion/canales?canal=SMS&caido=false [200 OK, 239B, 3ms]
+  √  200 OK
+
+└ Reprocesar la DLQ
+  POST http://localhost:5003/dlq/reprocesar [200 OK, 163B, 1028ms]
+  √  200 OK
+  √  Devolvió mensajes a la cola
+
+└ Consultar hasta ENVIADA (después del reproceso)
+  GET http://localhost:5000/api/v1/notificaciones/f0be9e69-908e-44f2-88a7-8b6e0722929b [200 OK, 427B, 5ms]
+  √  200 OK
+  √  Estado final ENVIADA (después de 1 consultas)
+  √  Es la misma notificación
+
+□ 07 · Health checks y métricas
+└ Liveness → Healthy
+  GET http://localhost:5000/health/live [200 OK, 285B, 3ms]
+  √  200 OK
+  √  Healthy
+
+└ Readiness → Healthy (Usuarios, Plantillas, Auditoría)
+  GET http://localhost:5000/health/ready [200 OK, 580B, 18ms]
+  √  200 OK
+  √  Healthy
+  √  Revisa los tres servicios gRPC
+
+└ Métricas de notificaciones (R7)
+  GET http://localhost:5000/metricas/notificaciones [200 OK, 732B, 6ms]
+  √  200 OK
+  √  Cuenta enviadas
+  √  Tasa de éxito por canal (EMAIL y SMS)
+  √  Latencia P50/P95/P99 por tipo
+
+└ Resiliencia: circuitos cerrados
+  GET http://localhost:5000/metricas/resiliencia [200 OK, 419B, 3ms]
+  √  200 OK
+  √  Plantillas aparece con su circuito
+  √  Circuito de Plantillas cerrado
+
+└ Métricas por protocolo (REST y gRPC)
+  GET http://localhost:5000/metricas/protocolos [200 OK, 1.41kB, 3ms]
+  √  200 OK
+
+└ Datos del tablero
+  GET http://localhost:5000/tablero/datos [200 OK, 10.24kB, 119ms]
+  √  200 OK
+
+└ SLO y consumo del presupuesto
+  GET http://localhost:5003/slo [200 OK, 455B, 2ms]
+  √  200 OK
+  √  Los dos SLO (envio y auditoria)
+
+┌─────────────────────────┬────────────────────┬───────────────────┐
+│                         │           executed │            failed │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│              iterations │                  1 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│                requests │                 53 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│            test-scripts │                 53 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│      prerequest-scripts │                 22 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│              assertions │                 76 │                 0 │
+├─────────────────────────┴────────────────────┴───────────────────┤
+│ total run duration: 39.1s                                        │
+├──────────────────────────────────────────────────────────────────┤
+│ total data received: 44.09kB (approx)                            │
+├──────────────────────────────────────────────────────────────────┤
+│ average response time: 28ms [min: 2ms, max: 1028ms, s.d.: 139ms] │
+└──────────────────────────────────────────────────────────────────┘
+
+Deteniendo Plantillas (sn-plantillas-grpc)…
+
+══ 2-circuito ══
+newman
+
+Sistema de Notificaciones · Microservicios II
+
+□ 08 · Circuit breaker (con Plantillas DETENIDO)
+└ Login Cliente (para el circuito)
+  POST http://localhost:5000/api/auth/login [200 OK, 567B, 27ms]
+  √  200 OK
+
+└ Plantillas caído → 503/504 después de reintentar
+  POST http://localhost:5000/api/v1/notificaciones [504 Gateway Timeout, 380B, 4.8s]
+  √  503 o 504: falla controlada, nunca 202 ni 500
+
+└ Repetir hasta 503 «circuito abierto» rápido
+  POST http://localhost:5000/api/v1/notificaciones [503 Service Unavailable, 422B, 1253ms]
+
+Attempting to set next request to 59fde986-0c50-4b52-b468-68453e6ccf34
+
+└ Repetir hasta 503 «circuito abierto» rápido
+  POST http://localhost:5000/api/v1/notificaciones [503 Service Unavailable, 422B, 6ms]
+  √  503 con circuito: abierto
+  √  Responde sin llamar a Plantillas (6 ms < 500)
+  √  Retry-After: 15
+
+└ Resiliencia: circuito de Plantillas abierto
+  GET http://localhost:5000/metricas/resiliencia [200 OK, 419B, 3ms]
+  √  200 OK
+  √  Circuito de Plantillas abierto
+  √  Hubo reintentos
+  √  El circuito de Usuarios sigue cerrado (aislado)
+
+└ Readiness → Unhealthy (503)
+  GET http://localhost:5000/health/ready [503 Service Unavailable, 628B, 2s]
+  √  503 Service Unavailable
+  √  Plantillas Unhealthy
+
+┌─────────────────────────┬────────────────────┬────────────────────┐
+│                         │           executed │             failed │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│              iterations │                  1 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│                requests │                  6 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│            test-scripts │                  6 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│      prerequest-scripts │                  0 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│              assertions │                 11 │                  0 │
+├─────────────────────────┴────────────────────┴────────────────────┤
+│ total run duration: 8.6s                                          │
+├───────────────────────────────────────────────────────────────────┤
+│ total data received: 1.56kB (approx)                              │
+├───────────────────────────────────────────────────────────────────┤
+│ average response time: 1356ms [min: 3ms, max: 4.8s, s.d.: 1729ms] │
+└───────────────────────────────────────────────────────────────────┘
+
+Encendiendo Plantillas…
+
+══ 3-recuperacion ══
+newman
+
+Sistema de Notificaciones · Microservicios II
+
+□ 09 · Recuperación (con Plantillas ENCENDIDO)
+└ Repetir hasta 202 (circuito cerrado)
+  POST http://localhost:5000/api/v1/notificaciones [503 Service Unavailable, 422B, 27ms]
+
+Attempting to set next request to fd6f2c9b-48cc-4aa9-b332-507c045b757e
+
+└ Repetir hasta 202 (circuito cerrado)
+  POST http://localhost:5000/api/v1/notificaciones [503 Service Unavailable, 422B, 6ms]
+
+Attempting to set next request to fd6f2c9b-48cc-4aa9-b332-507c045b757e
+
+└ Repetir hasta 202 (circuito cerrado)
+  POST http://localhost:5000/api/v1/notificaciones [503 Service Unavailable, 422B, 6ms]
+
+Attempting to set next request to fd6f2c9b-48cc-4aa9-b332-507c045b757e
+
+└ Repetir hasta 202 (circuito cerrado)
+  POST http://localhost:5000/api/v1/notificaciones [503 Service Unavailable, 422B, 7ms]
+
+Attempting to set next request to fd6f2c9b-48cc-4aa9-b332-507c045b757e
+
+└ Repetir hasta 202 (circuito cerrado)
+  POST http://localhost:5000/api/v1/notificaciones [202 Accepted, 436B, 156ms]
+  √  202 Accepted: el sistema se recuperó solo (5 intentos)
+
+└ Resiliencia: circuito de Plantillas cerrado
+  GET http://localhost:5000/metricas/resiliencia [200 OK, 419B, 2ms]
+  √  200 OK
+  √  Circuito de Plantillas cerrado
+  √  Se abrió al menos una vez
+
+└ La notificación de la recuperación termina ENVIADA
+  GET http://localhost:5000/api/v1/notificaciones/59565c4a-4215-4af0-a99d-72b6e65c0ada [200 OK, 429B, 6ms]
+  √  200 OK
+  √  Estado final ENVIADA (después de 1 consultas)
+  √  Es la misma notificación
+
+┌─────────────────────────┬───────────────────┬──────────────────┐
+│                         │          executed │           failed │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│              iterations │                 1 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│                requests │                 7 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│            test-scripts │                 7 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│      prerequest-scripts │                 6 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│              assertions │                 7 │                0 │
+├─────────────────────────┴───────────────────┴──────────────────┤
+│ total run duration: 12.8s                                      │
+├────────────────────────────────────────────────────────────────┤
+│ total data received: 1.46kB (approx)                           │
+├────────────────────────────────────────────────────────────────┤
+│ average response time: 30ms [min: 2ms, max: 156ms, s.d.: 51ms] │
+└────────────────────────────────────────────────────────────────┘
+
+Colección completa: SIN FALLAS (reportes JUnit en C:\Users\XD\source\repos\micro2-sistema-notificaciones\postman\resultados)

@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Sistema de Notificaciones · Microservicios II" tests="53" time="1.499">
+  <testsuite name="00 · Preparación / Gateway vivo" id="9b62bb19-d365-482f-b3b7-7e8a9a612a1b" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.028">
+    <testcase name="200 OK" time="0.028" classname="00PreparacionGatewayVivo"/>
+    <testcase name="Responde ApiGateway.BFF" time="0.028" classname="00PreparacionGatewayVivo"/>
+  </testsuite>
+  <testsuite name="00 · Preparación / EnviosService vivo" id="88ff24a7-5e72-454d-a5fe-5875961e5df4" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="200 OK" time="0.007" classname="00PreparacionEnviosServiceVivo"/>
+    <testcase name="Responde EnviosService" time="0.007" classname="00PreparacionEnviosServiceVivo"/>
+  </testsuite>
+  <testsuite name="00 · Preparación / Canal EMAIL funcionando" id="213481e4-da84-4097-966d-82240843b648" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.004">
+    <testcase name="200 OK" time="0.004" classname="00PreparacionCanalEmailFuncionando"/>
+  </testsuite>
+  <testsuite name="00 · Preparación / Canal SMS funcionando" id="c0e16213-792c-4bd0-ad56-40f28c56fbc4" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="00PreparacionCanalSmsFuncionando"/>
+  </testsuite>
+  <testsuite name="01 · Autenticación (JWT) / Clave incorrecta → 401" id="751d3857-3e71-4a6e-8984-f235c6475526" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="401 Unauthorized" time="0.004" classname="01AutenticacionJwtClaveIncorrecta401"/>
+    <testcase name="No dice si el correo existe" time="0.004" classname="01AutenticacionJwtClaveIncorrecta401"/>
+  </testsuite>
+  <testsuite name="01 · Autenticación (JWT) / Login Cliente → token" id="869a6498-e383-4314-b129-3d63ad57699e" timestamp="2026-12-10T01:07:11.797Z" tests="3" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="01AutenticacionJwtLoginClienteToken"/>
+    <testcase name="Devuelve un JWT" time="0.003" classname="01AutenticacionJwtLoginClienteToken"/>
+    <testcase name="Rol Cliente" time="0.003" classname="01AutenticacionJwtLoginClienteToken"/>
+  </testsuite>
+  <testsuite name="01 · Autenticación (JWT) / Login Admin → token" id="c066f173-b352-4ab8-a3aa-54f920ba489d" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="01AutenticacionJwtLoginAdminToken"/>
+    <testcase name="Rol Admin" time="0.003" classname="01AutenticacionJwtLoginAdminToken"/>
+  </testsuite>
+  <testsuite name="02 · Usuarios (gateway → UserService.gRPC) / Cliente ve su propio usuario → 200" id="54ffb9aa-a70f-4d28-8794-7a49f6ee21a1" timestamp="2026-12-10T01:07:11.797Z" tests="3" failures="0" errors="0" time="0.006">
+    <testcase name="200 OK" time="0.006" classname="02UsuariosGatewayUserServiceGRpcClienteVeSuPropioUsuario200"/>
+    <testcase name="Es el usuario 2" time="0.006" classname="02UsuariosGatewayUserServiceGRpcClienteVeSuPropioUsuario200"/>
+    <testcase name="Trae correo y nombre" time="0.006" classname="02UsuariosGatewayUserServiceGRpcClienteVeSuPropioUsuario200"/>
+  </testsuite>
+  <testsuite name="02 · Usuarios (gateway → UserService.gRPC) / Cliente pide otro usuario → 403" id="bce3abe8-af6e-44ed-9849-3835e316149d" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.002">
+    <testcase name="403 Forbidden" time="0.002" classname="02UsuariosGatewayUserServiceGRpcClientePideOtroUsuario403"/>
+  </testsuite>
+  <testsuite name="02 · Usuarios (gateway → UserService.gRPC) / Admin pide un usuario que no existe → 404" id="9a20a280-30b5-4eef-823f-2d06b13feca3" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="404 Not Found (NotFound de gRPC traducido)" time="0.006" classname="02UsuariosGatewayUserServiceGRpcAdminPideUnUsuarioQueNoExiste404"/>
+    <testcase name="Indica el código gRPC" time="0.006" classname="02UsuariosGatewayUserServiceGRpcAdminPideUnUsuarioQueNoExiste404"/>
+  </testsuite>
+  <testsuite name="02 · Usuarios (gateway → UserService.gRPC) / Usuario sin token → 401" id="87245fc8-1d32-4d16-9c90-970bfd9495ff" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.002">
+    <testcase name="401 Unauthorized" time="0.002" classname="02UsuariosGatewayUserServiceGRpcUsuarioSinToken401"/>
+  </testsuite>
+  <testsuite name="03 · Validaciones y errores / Notificación sin token → 401" id="736e24d0-37df-432a-bc39-449665f81736" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.002">
+    <testcase name="401 Unauthorized" time="0.002" classname="03ValidacionesYErroresNotificacionSinToken401"/>
+  </testsuite>
+  <testsuite name="03 · Validaciones y errores / Canal inválido (FAX) → 400" id="b3641bbd-0ac7-4b02-abb5-0f3bbac7c068" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="400 Bad Request" time="0.003" classname="03ValidacionesYErroresCanalInvalidoFax400"/>
+    <testcase name="El error menciona el canal" time="0.003" classname="03ValidacionesYErroresCanalInvalidoFax400"/>
+  </testsuite>
+  <testsuite name="03 · Validaciones y errores / Falta la variable «dias» → 400 (Plantillas)" id="7ecca4ba-2119-4e69-b326-3318e11dcb3c" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.023">
+    <testcase name="400 Bad Request" time="0.023" classname="03ValidacionesYErroresFaltaLaVariableDias400Plantillas"/>
+    <testcase name="El error nombra la variable que falta" time="0.023" classname="03ValidacionesYErroresFaltaLaVariableDias400Plantillas"/>
+  </testsuite>
+  <testsuite name="03 · Validaciones y errores / Usuario inexistente → 404 (Usuarios)" id="1cb843c0-37b0-4bc3-9707-6fcf53776856" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.005">
+    <testcase name="404 Not Found" time="0.005" classname="03ValidacionesYErroresUsuarioInexistente404Usuarios"/>
+  </testsuite>
+  <testsuite name="03 · Validaciones y errores / Tipo de notificación inexistente → 404 (Plantillas)" id="15f631f7-6ac4-4c56-adbd-5e7c3b5e9220" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.009">
+    <testcase name="404 Not Found" time="0.009" classname="03ValidacionesYErroresTipoDeNotificacionInexistente404Plantillas"/>
+  </testsuite>
+  <testsuite name="03 · Validaciones y errores / Id de consulta inválido → 400" id="257a93d3-6b67-424a-ac23-475edf4a9284" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.002">
+    <testcase name="400 Bad Request" time="0.002" classname="03ValidacionesYErroresIdDeConsultaInvalido400"/>
+  </testsuite>
+  <testsuite name="04 · Punta a punta por EMAIL / Pedir notificación EMAIL → 202" id="dd1dcecc-b71a-4340-82bc-9f7c52f6ab7c" timestamp="2026-12-10T01:07:11.797Z" tests="4" failures="0" errors="0" time="0.019">
+    <testcase name="202 Accepted" time="0.019" classname="04PuntaAPuntaPorEmailPedirNotificacionEmail202"/>
+    <testcase name="Estado PENDIENTE (todavía en la cola)" time="0.019" classname="04PuntaAPuntaPorEmailPedirNotificacionEmail202"/>
+    <testcase name="Plantilla PEDIDO_ENVIADO/EMAIL" time="0.019" classname="04PuntaAPuntaPorEmailPedirNotificacionEmail202"/>
+    <testcase name="Encabezado Location con la consulta" time="0.019" classname="04PuntaAPuntaPorEmailPedirNotificacionEmail202"/>
+  </testsuite>
+  <testsuite name="04 · Punta a punta por EMAIL / Consultar hasta ENVIADA (EMAIL)" id="afa4655e-aac1-41e2-bb68-fc60af3f2931" timestamp="2026-12-10T01:07:11.797Z" tests="5" failures="0" errors="0" time="0.005">
+    <testcase name="200 OK" time="0.004" classname="04PuntaAPuntaPorEmailConsultarHastaEnviadaEmail"/>
+    <testcase name="Estado final ENVIADA (después de 2 consultas)" time="0.004" classname="04PuntaAPuntaPorEmailConsultarHastaEnviadaEmail"/>
+    <testcase name="Es la misma notificación" time="0.004" classname="04PuntaAPuntaPorEmailConsultarHastaEnviadaEmail"/>
+    <testcase name="Entregada en el primer intento" time="0.004" classname="04PuntaAPuntaPorEmailConsultarHastaEnviadaEmail"/>
+    <testcase name="Canal EMAIL y latencia medida" time="0.004" classname="04PuntaAPuntaPorEmailConsultarHastaEnviadaEmail"/>
+  </testsuite>
+  <testsuite name="04 · Punta a punta por EMAIL / La bandeja del canal tiene el mensaje" id="b7c61f93-eb09-4fcb-9010-4810c586383d" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="200 OK" time="0.004" classname="04PuntaAPuntaPorEmailLaBandejaDelCanalTieneElMensaje"/>
+    <testcase name="Salió exactamente una vez" time="0.004" classname="04PuntaAPuntaPorEmailLaBandejaDelCanalTieneElMensaje"/>
+  </testsuite>
+  <testsuite name="05 · Punta a punta por SMS (segundo canal) / Pedir código por SMS → 202" id="2f17e849-4a13-459c-a9f3-4f289d0b3352" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.015">
+    <testcase name="202 Accepted" time="0.015" classname="05PuntaAPuntaPorSmsSegundoCanalPedirCodigoPorSms202"/>
+    <testcase name="Plantilla CODIGO_VERIFICACION/SMS" time="0.015" classname="05PuntaAPuntaPorSmsSegundoCanalPedirCodigoPorSms202"/>
+  </testsuite>
+  <testsuite name="05 · Punta a punta por SMS (segundo canal) / Consultar hasta ENVIADA (SMS)" id="c3beba2d-c2f4-4aa7-93aa-efb6246af9a7" timestamp="2026-12-10T01:07:11.797Z" tests="4" failures="0" errors="0" time="0.006">
+    <testcase name="200 OK" time="0.006" classname="05PuntaAPuntaPorSmsSegundoCanalConsultarHastaEnviadaSms"/>
+    <testcase name="Estado final ENVIADA (después de 1 consultas)" time="0.006" classname="05PuntaAPuntaPorSmsSegundoCanalConsultarHastaEnviadaSms"/>
+    <testcase name="Es la misma notificación" time="0.006" classname="05PuntaAPuntaPorSmsSegundoCanalConsultarHastaEnviadaSms"/>
+    <testcase name="Canal SMS" time="0.006" classname="05PuntaAPuntaPorSmsSegundoCanalConsultarHastaEnviadaSms"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / Hacer caer el canal SMS" id="dac354be-8c76-41e7-8748-7ea6ad3755e6" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="06FalloQueLlegaALaDlqYReprocesoHacerCaerElCanalSms"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / Pedir SMS → 202 (se acepta igual)" id="d94a9c40-7604-4d05-b309-2b467587c840" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.018">
+    <testcase name="202 Accepted: el cliente no espera al canal" time="0.018" classname="06FalloQueLlegaALaDlqYReprocesoPedirSms202SeAceptaIgual"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / Consultar hasta FALLIDA (3 intentos)" id="1afbeb39-1bca-4976-b17e-a8013cf722e9" timestamp="2026-12-10T01:07:11.797Z" tests="5" failures="0" errors="0" time="0.005">
+    <testcase name="200 OK" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaFallida3Intentos"/>
+    <testcase name="Estado final FALLIDA (después de 12 consultas)" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaFallida3Intentos"/>
+    <testcase name="Es la misma notificación" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaFallida3Intentos"/>
+    <testcase name="Falló en el intento 3" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaFallida3Intentos"/>
+    <testcase name="Registra el error del canal" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaFallida3Intentos"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / El mensaje está en la DLQ" id="3ea09221-7979-4553-ac37-c6c4594e66ba" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.010">
+    <testcase name="200 OK" time="0.010" classname="06FalloQueLlegaALaDlqYReprocesoElMensajeEstaEnLaDlq"/>
+    <testcase name="Hay al menos 1 mensaje en notificaciones-envios-dlq (1)" time="0.010" classname="06FalloQueLlegaALaDlqYReprocesoElMensajeEstaEnLaDlq"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / Reparar el canal SMS" id="5333f090-662b-4515-845a-f7c74e77d62e" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="06FalloQueLlegaALaDlqYReprocesoRepararElCanalSms"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / Reprocesar la DLQ" id="6a597ac7-6b61-4f56-973b-feb85af1640b" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="1.028">
+    <testcase name="200 OK" time="1.028" classname="06FalloQueLlegaALaDlqYReprocesoReprocesarLaDlq"/>
+    <testcase name="Devolvió mensajes a la cola" time="1.028" classname="06FalloQueLlegaALaDlqYReprocesoReprocesarLaDlq"/>
+  </testsuite>
+  <testsuite name="06 · Fallo que llega a la DLQ y reproceso / Consultar hasta ENVIADA (después del reproceso)" id="35bd0ef9-054c-4594-b469-dcd02eaf22d5" timestamp="2026-12-10T01:07:11.797Z" tests="3" failures="0" errors="0" time="0.005">
+    <testcase name="200 OK" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaEnviadaDespuesDelReproceso"/>
+    <testcase name="Estado final ENVIADA (después de 1 consultas)" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaEnviadaDespuesDelReproceso"/>
+    <testcase name="Es la misma notificación" time="0.005" classname="06FalloQueLlegaALaDlqYReprocesoConsultarHastaEnviadaDespuesDelReproceso"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / Liveness → Healthy" id="4203e202-a4d9-415f-8729-554e4391b859" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="07HealthChecksYMetricasLivenessHealthy"/>
+    <testcase name="Healthy" time="0.003" classname="07HealthChecksYMetricasLivenessHealthy"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / Readiness → Healthy (Usuarios, Plantillas, Auditoría)" id="7f685586-2f54-430a-953b-0f5638af98d8" timestamp="2026-12-10T01:07:11.797Z" tests="3" failures="0" errors="0" time="0.018">
+    <testcase name="200 OK" time="0.018" classname="07HealthChecksYMetricasReadinessHealthyUsuariosPlantillasAuditoria"/>
+    <testcase name="Healthy" time="0.018" classname="07HealthChecksYMetricasReadinessHealthyUsuariosPlantillasAuditoria"/>
+    <testcase name="Revisa los tres servicios gRPC" time="0.018" classname="07HealthChecksYMetricasReadinessHealthyUsuariosPlantillasAuditoria"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / Métricas de notificaciones (R7)" id="62f82f9e-172d-4df7-9c79-16d7eacaa363" timestamp="2026-12-10T01:07:11.797Z" tests="4" failures="0" errors="0" time="0.006">
+    <testcase name="200 OK" time="0.006" classname="07HealthChecksYMetricasMetricasDeNotificacionesR7"/>
+    <testcase name="Cuenta enviadas" time="0.006" classname="07HealthChecksYMetricasMetricasDeNotificacionesR7"/>
+    <testcase name="Tasa de éxito por canal (EMAIL y SMS)" time="0.006" classname="07HealthChecksYMetricasMetricasDeNotificacionesR7"/>
+    <testcase name="Latencia P50/P95/P99 por tipo" time="0.006" classname="07HealthChecksYMetricasMetricasDeNotificacionesR7"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / Resiliencia: circuitos cerrados" id="83714d52-5772-4432-be63-12ed2b39888f" timestamp="2026-12-10T01:07:11.797Z" tests="3" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="07HealthChecksYMetricasResilienciaCircuitosCerrados"/>
+    <testcase name="Plantillas aparece con su circuito" time="0.003" classname="07HealthChecksYMetricasResilienciaCircuitosCerrados"/>
+    <testcase name="Circuito de Plantillas cerrado" time="0.003" classname="07HealthChecksYMetricasResilienciaCircuitosCerrados"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / Métricas por protocolo (REST y gRPC)" id="b0eff626-a9fd-48b8-a496-ffe50f081da5" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="07HealthChecksYMetricasMetricasPorProtocoloRestYGRpc"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / Datos del tablero" id="b6758ee5-6b57-4be0-a6cd-7896c0bdac98" timestamp="2026-12-10T01:07:11.797Z" tests="1" failures="0" errors="0" time="0.119">
+    <testcase name="200 OK" time="0.119" classname="07HealthChecksYMetricasDatosDelTablero"/>
+  </testsuite>
+  <testsuite name="07 · Health checks y métricas / SLO y consumo del presupuesto" id="98560b79-f9ae-474b-bfb7-3ea5f1a93902" timestamp="2026-12-10T01:07:11.797Z" tests="2" failures="0" errors="0" time="0.002">
+    <testcase name="200 OK" time="0.002" classname="07HealthChecksYMetricasSloYConsumoDelPresupuesto"/>
+    <testcase name="Los dos SLO (envio y auditoria)" time="0.002" classname="07HealthChecksYMetricasSloYConsumoDelPresupuesto"/>
+  </testsuite>
+</testsuites>

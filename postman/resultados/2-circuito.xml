@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Sistema de Notificaciones · Microservicios II" tests="6" time="8.139">
+  <testsuite name="08 · Circuit breaker (con Plantillas DETENIDO) / Login Cliente (para el circuito)" id="677b4aaa-c9f4-4854-b5c5-d7791e25110d" timestamp="2026-12-10T01:07:52.998Z" tests="1" failures="0" errors="0" time="0.027">
+    <testcase name="200 OK" time="0.027" classname="08CircuitBreakerConPlantillasDetenidoLoginClienteParaElCircuito"/>
+  </testsuite>
+  <testsuite name="08 · Circuit breaker (con Plantillas DETENIDO) / Plantillas caído → 503/504 después de reintentar" id="48af784c-8768-4835-a574-c1aa0712dd65" timestamp="2026-12-10T01:07:52.998Z" tests="1" failures="0" errors="0" time="4.830">
+    <testcase name="503 o 504: falla controlada, nunca 202 ni 500" time="4.830" classname="08CircuitBreakerConPlantillasDetenidoPlantillasCaido503504DespuesDeReintentar"/>
+  </testsuite>
+  <testsuite name="08 · Circuit breaker (con Plantillas DETENIDO) / Repetir hasta 503 «circuito abierto» rápido" id="59fde986-0c50-4b52-b468-68453e6ccf34" timestamp="2026-12-10T01:07:52.998Z" tests="3" failures="0" errors="0" time="0.629">
+    <testcase name="503 con circuito: abierto" time="0.006" classname="08CircuitBreakerConPlantillasDetenidoRepetirHasta503CircuitoAbiertoRapido"/>
+    <testcase name="Responde sin llamar a Plantillas (6 ms &lt; 500)" time="0.006" classname="08CircuitBreakerConPlantillasDetenidoRepetirHasta503CircuitoAbiertoRapido"/>
+    <testcase name="Retry-After: 15" time="0.006" classname="08CircuitBreakerConPlantillasDetenidoRepetirHasta503CircuitoAbiertoRapido"/>
+  </testsuite>
+  <testsuite name="08 · Circuit breaker (con Plantillas DETENIDO) / Resiliencia: circuito de Plantillas abierto" id="8bf65b84-efa2-43f4-8ddd-f84afcd1d25e" timestamp="2026-12-10T01:07:52.998Z" tests="4" failures="0" errors="0" time="0.003">
+    <testcase name="200 OK" time="0.003" classname="08CircuitBreakerConPlantillasDetenidoResilienciaCircuitoDePlantillasAbierto"/>
+    <testcase name="Circuito de Plantillas abierto" time="0.003" classname="08CircuitBreakerConPlantillasDetenidoResilienciaCircuitoDePlantillasAbierto"/>
+    <testcase name="Hubo reintentos" time="0.003" classname="08CircuitBreakerConPlantillasDetenidoResilienciaCircuitoDePlantillasAbierto"/>
+    <testcase name="El circuito de Usuarios sigue cerrado (aislado)" time="0.003" classname="08CircuitBreakerConPlantillasDetenidoResilienciaCircuitoDePlantillasAbierto"/>
+  </testsuite>
+  <testsuite name="08 · Circuit breaker (con Plantillas DETENIDO) / Readiness → Unhealthy (503)" id="30fb3ed1-fb67-4a4b-808c-d88a26ca6b70" timestamp="2026-12-10T01:07:52.998Z" tests="2" failures="0" errors="0" time="2.020">
+    <testcase name="503 Service Unavailable" time="2.020" classname="08CircuitBreakerConPlantillasDetenidoReadinessUnhealthy503"/>
+    <testcase name="Plantillas Unhealthy" time="2.020" classname="08CircuitBreakerConPlantillasDetenidoReadinessUnhealthy503"/>
+  </testsuite>
+</testsuites>

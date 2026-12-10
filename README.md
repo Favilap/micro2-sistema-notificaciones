@@ -58,6 +58,7 @@ La primera vez tarda unos minutos. Está listo cuando `docker compose ps` muestr
 - Swagger: http://localhost:5000/swagger
 - Trazas (Jaeger): http://localhost:16686 · Tablero: http://localhost:5000/tablero (ver [Observabilidad](#observabilidad-tarea-3))
 - Autoverificación de R1 a R5 (unos 2 minutos): `.\Probar-Proyecto.ps1` desde la raíz. Debe decir `PASA 14/14`.
+- Colección de Postman (44 solicitudes con pruebas): `.\postman\Correr-Postman.ps1`. Ver [postman/README.md](postman/README.md).
 
 ## Usuarios de prueba
 
@@ -272,5 +273,7 @@ real de CloudWatch: basta quitar `AWS__ServiceURL` y desplegar la plantilla con 
 
 - [x] R6 · Pipeline de GitHub Actions que compile, pruebe y publique la imagen de al menos un servicio (sesión 5).
 - [x] R7 / Tarea 3 · Trazas, tablero, SLO, alarmas, costos y mejora medida (caché de usuarios: P50 −12 %, P99 −26 %, ver [COSTOS.md](COSTOS.md)).
-- [ ] Colección de Postman.
-- [ ] Video de 5 minutos como máximo.
+- [x] Colección de Postman: [postman/](postman/README.md).
+- [x] Reporte de métricas de una página: [docs/reporte-metricas.md](docs/reporte-metricas.md).
+- [ ] Roles de los integrantes (tabla de arriba).
+- [ ] Video de 5 minutos como máximo (guion en [docs/guion-demo.md](docs/guion-demo.md)).

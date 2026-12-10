@@ -1,0 +1,2080 @@
+{
+  "info": {
+    "name": "Sistema de Notificaciones · Microservicios II",
+    "description": "Colección del proyecto final (CPIC 2026). Todas las rutas son las reales del gateway (:5000) y de EnviosService (:5003).\n\nOrden: correr las carpetas 00 a 07 seguidas. La 08 necesita Plantillas detenido y la 09 encendido;\npostman/Correr-Postman.ps1 lo hace todo solo con Newman. Ver postman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 · Preparación",
+      "description": "Comprueba que el gateway y el consumidor responden y deja los dos canales funcionando (por si quedó una simulación de falla de otra corrida).",
+      "item": [
+        {
+          "name": "Gateway vivo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/health",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responde ApiGateway.BFF\", () => pm.expect(pm.response.json().servicio).to.eql(\"ApiGateway.BFF\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "EnviosService vivo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/health",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responde EnviosService\", () => pm.expect(pm.response.json().servicio).to.eql(\"EnviosService\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Canal EMAIL funcionando",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/simulacion/canales?canal=EMAIL&caido=false",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "simulacion",
+                "canales"
+              ],
+              "query": [
+                {
+                  "key": "canal",
+                  "value": "EMAIL"
+                },
+                {
+                  "key": "caido",
+                  "value": "false"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Canal SMS funcionando",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/simulacion/canales?canal=SMS&caido=false",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "simulacion",
+                "canales"
+              ],
+              "query": [
+                {
+                  "key": "canal",
+                  "value": "SMS"
+                },
+                {
+                  "key": "caido",
+                  "value": "false"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Autenticación (JWT)",
+      "description": "POST /api/auth/login. Guarda {{token}} (Cliente, usuario 2) y {{tokenAdmin}} (Admin, usuario 1). Límite: 10 inicios de sesión por minuto por IP.",
+      "item": [
+        {
+          "name": "Clave incorrecta → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/auth/login",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{clienteEmail}}\",\n  \"clave\": \"clave-equivocada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"No dice si el correo existe\", () => pm.expect(pm.response.json().error).to.eql(\"Correo o clave incorrectos.\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Cliente → token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/auth/login",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{clienteEmail}}\",\n  \"clave\": \"{{clienteClave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Devuelve un JWT\", () => pm.expect(r.token.split(\".\")).to.have.lengthOf(3));",
+                  "pm.test(\"Rol Cliente\", () => pm.expect(r.rol).to.eql(\"Cliente\"));",
+                  "pm.environment.set(\"token\", r.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Admin → token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/auth/login",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"clave\": \"{{adminClave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Rol Admin\", () => pm.expect(r.rol).to.eql(\"Admin\"));",
+                  "pm.environment.set(\"tokenAdmin\", r.token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Usuarios (gateway → UserService.gRPC)",
+      "description": "GET /api/v1/usuarios/{id}. Admin ve a cualquiera; Cliente, solo a sí mismo.",
+      "item": [
+        {
+          "name": "Cliente ve su propio usuario → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/usuarios/2",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "usuarios",
+                "2"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const u = pm.response.json();",
+                  "pm.test(\"Es el usuario 2\", () => pm.expect(u.id).to.eql(2));",
+                  "pm.test(\"Trae correo y nombre\", () => { pm.expect(u.email).to.be.a(\"string\"); pm.expect(u.nombreCompleto).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cliente pide otro usuario → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/usuarios/1",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "usuarios",
+                "1"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"403 Forbidden\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin pide un usuario que no existe → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/usuarios/9999",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "usuarios",
+                "9999"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found (NotFound de gRPC traducido)\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Indica el código gRPC\", () => pm.expect(pm.response.json().codigoGrpc).to.eql(\"NotFound\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Usuario sin token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/usuarios/2",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "usuarios",
+                "2"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Validaciones y errores",
+      "description": "Errores intencionales: la prueba PASA cuando el sistema rechaza la solicitud con el código correcto.",
+      "item": [
+        {
+          "name": "Notificación sin token → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"PEDIDO_ENVIADO\",\n  \"variables\": {\n    \"pedido\": \"1001\",\n    \"dias\": \"3\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Canal inválido (FAX) → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"FAX\",\n  \"tipo\": \"PEDIDO_ENVIADO\",\n  \"variables\": {\n    \"pedido\": \"1001\",\n    \"dias\": \"3\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"El error menciona el canal\", () => pm.expect(pm.response.text()).to.include(\"canal debe ser EMAIL o SMS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Falta la variable «dias» → 400 (Plantillas)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"PEDIDO_ENVIADO\",\n  \"variables\": {\n    \"pedido\": \"1001\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"El error nombra la variable que falta\", () => pm.expect(pm.response.text()).to.include(\"dias\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Usuario inexistente → 404 (Usuarios)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 9999,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"BIENVENIDA\",\n  \"variables\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tipo de notificación inexistente → 404 (Plantillas)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"NO_EXISTE\",\n  \"variables\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Id de consulta inválido → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones/no-es-un-guid",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "no-es-un-guid"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Punta a punta por EMAIL",
+      "description": "REST + JWT → Usuarios (gRPC) → Plantillas (gRPC) → SQS → EnviosService → canal EMAIL → Auditoría (gRPC). Se verifica el estado FINAL, no solo el 202.",
+      "item": [
+        {
+          "name": "Pedir notificación EMAIL → 202",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"PEDIDO_ENVIADO\",\n  \"variables\": {\n    \"pedido\": \"1001\",\n    \"dias\": \"3\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Estado PENDIENTE (todavía en la cola)\", () => pm.expect(r.estado).to.eql(\"PENDIENTE\"));",
+                  "pm.test(\"Plantilla PEDIDO_ENVIADO/EMAIL\", () => pm.expect(r.plantilla).to.eql(\"PEDIDO_ENVIADO/EMAIL\"));",
+                  "pm.test(\"Encabezado Location con la consulta\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(r.id));",
+                  "pm.environment.set(\"idEmail\", r.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar hasta ENVIADA (EMAIL)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones/{{idEmail}}",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "{{idEmail}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 1000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "const cuerpo = pm.response.code === 200 ? pm.response.json() : {};",
+                  "if (cuerpo.estado !== \"ENVIADA\" && n < 20) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();   // vuelve a consultar (espera acotada: 20 intentos)",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "    pm.test(\"Estado final ENVIADA (después de \" + n + \" consultas)\", () => pm.expect(cuerpo.estado).to.eql(\"ENVIADA\"));",
+                  "    pm.test(\"Es la misma notificación\", () => pm.expect(cuerpo.id).to.eql(pm.environment.get(\"idEmail\")));",
+                  "",
+                  "    pm.test(\"Entregada en el primer intento\", () => pm.expect(cuerpo.intento).to.eql(1));",
+                  "    pm.test(\"Canal EMAIL y latencia medida\", () => { pm.expect(cuerpo.canal).to.eql(\"EMAIL\"); pm.expect(cuerpo.latenciaMs).to.be.above(0); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La bandeja del canal tiene el mensaje",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/enviadas",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "enviadas"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const id = pm.environment.get(\"idEmail\");",
+                  "const mios = pm.response.json().filter(m => m.id === id);",
+                  "pm.test(\"Salió exactamente una vez\", () => pm.expect(mios).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Punta a punta por SMS (segundo canal)",
+      "description": "Código de verificación por SMS al usuario 1.",
+      "item": [
+        {
+          "name": "Pedir código por SMS → 202",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 1,\n  \"canal\": \"SMS\",\n  \"tipo\": \"CODIGO_VERIFICACION\",\n  \"variables\": {\n    \"codigo\": \"482913\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Plantilla CODIGO_VERIFICACION/SMS\", () => pm.expect(r.plantilla).to.eql(\"CODIGO_VERIFICACION/SMS\"));",
+                  "pm.environment.set(\"idSms\", r.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar hasta ENVIADA (SMS)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones/{{idSms}}",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "{{idSms}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 1000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "const cuerpo = pm.response.code === 200 ? pm.response.json() : {};",
+                  "if (cuerpo.estado !== \"ENVIADA\" && n < 20) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();   // vuelve a consultar (espera acotada: 20 intentos)",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "    pm.test(\"Estado final ENVIADA (después de \" + n + \" consultas)\", () => pm.expect(cuerpo.estado).to.eql(\"ENVIADA\"));",
+                  "    pm.test(\"Es la misma notificación\", () => pm.expect(cuerpo.id).to.eql(pm.environment.get(\"idSms\")));",
+                  "",
+                  "    pm.test(\"Canal SMS\", () => pm.expect(cuerpo.canal).to.eql(\"SMS\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 · Fallo que llega a la DLQ y reproceso",
+      "description": "Se hace caer el canal SMS. El consumidor intenta 3 veces (visibility timeout 10 s, maxReceiveCount 3) y SQS mueve el mensaje a notificaciones-envios-dlq. Luego se repara el canal y se reprocesa la DLQ. Tarda cerca de 40 s.",
+      "item": [
+        {
+          "name": "Hacer caer el canal SMS",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/simulacion/canales?canal=SMS&caido=true",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "simulacion",
+                "canales"
+              ],
+              "query": [
+                {
+                  "key": "canal",
+                  "value": "SMS"
+                },
+                {
+                  "key": "caido",
+                  "value": "true"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedir SMS → 202 (se acepta igual)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"SMS\",\n  \"tipo\": \"BIENVENIDA\",\n  \"variables\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"202 Accepted: el cliente no espera al canal\", () => pm.response.to.have.status(202));",
+                  "pm.environment.set(\"idDlq\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar hasta FALLIDA (3 intentos)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones/{{idDlq}}",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "{{idDlq}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 2000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 2000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "const cuerpo = pm.response.code === 200 ? pm.response.json() : {};",
+                  "if (cuerpo.estado !== \"FALLIDA\" && n < 35) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();   // vuelve a consultar (espera acotada: 35 intentos)",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "    pm.test(\"Estado final FALLIDA (después de \" + n + \" consultas)\", () => pm.expect(cuerpo.estado).to.eql(\"FALLIDA\"));",
+                  "    pm.test(\"Es la misma notificación\", () => pm.expect(cuerpo.id).to.eql(pm.environment.get(\"idDlq\")));",
+                  "",
+                  "    pm.test(\"Falló en el intento 3\", () => pm.expect(cuerpo.intento).to.eql(3));",
+                  "    pm.test(\"Registra el error del canal\", () => pm.expect(cuerpo.error).to.be.a(\"string\").and.not.empty);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "El mensaje está en la DLQ",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/colas",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "colas"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 2000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 2000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "const dlq = pm.response.json()[\"notificaciones-envios-dlq (visibles)\"];",
+                  "if (!(dlq >= 1) && n < 10) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "    pm.test(\"Hay al menos 1 mensaje en notificaciones-envios-dlq (\" + dlq + \")\", () => pm.expect(dlq).to.be.at.least(1));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reparar el canal SMS",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/simulacion/canales?canal=SMS&caido=false",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "simulacion",
+                "canales"
+              ],
+              "query": [
+                {
+                  "key": "canal",
+                  "value": "SMS"
+                },
+                {
+                  "key": "caido",
+                  "value": "false"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reprocesar la DLQ",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/dlq/reprocesar",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "dlq",
+                "reprocesar"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Devolvió mensajes a la cola\", () => pm.expect(pm.response.json().devueltos).to.be.at.least(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar hasta ENVIADA (después del reproceso)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones/{{idDlq}}",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "{{idDlq}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 1000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "const cuerpo = pm.response.code === 200 ? pm.response.json() : {};",
+                  "if (cuerpo.estado !== \"ENVIADA\" && n < 25) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();   // vuelve a consultar (espera acotada: 25 intentos)",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "    pm.test(\"Estado final ENVIADA (después de \" + n + \" consultas)\", () => pm.expect(cuerpo.estado).to.eql(\"ENVIADA\"));",
+                  "    pm.test(\"Es la misma notificación\", () => pm.expect(cuerpo.id).to.eql(pm.environment.get(\"idDlq\")));",
+                  "",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 · Health checks y métricas",
+      "description": "Liveness/readiness, métricas R7, resiliencia, protocolos, tablero y SLO.",
+      "item": [
+        {
+          "name": "Liveness → Healthy",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/health/live",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Healthy\", () => pm.expect(pm.response.json().estado).to.eql(\"Healthy\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Readiness → Healthy (Usuarios, Plantillas, Auditoría)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/health/ready",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Healthy\", () => pm.expect(r.estado).to.eql(\"Healthy\"));",
+                  "pm.test(\"Revisa los tres servicios gRPC\", () => pm.expect(r.servicios).to.have.all.keys(\"usuarios\", \"plantillas\", \"auditoria\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Métricas de notificaciones (R7)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/metricas/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "metricas",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"Cuenta enviadas\", () => pm.expect(m.enviadas).to.be.above(0));",
+                  "pm.test(\"Tasa de éxito por canal (EMAIL y SMS)\", () => pm.expect(m.porCanal.map(c => c.canal)).to.include.members([\"EMAIL\", \"SMS\"]));",
+                  "pm.test(\"Latencia P50/P95/P99 por tipo\", () => { const t = m.porTipo[0]; pm.expect(t).to.have.property(\"latenciaP95Ms\"); pm.expect(t).to.have.property(\"latenciaP99Ms\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resiliencia: circuitos cerrados",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/metricas/resiliencia",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "metricas",
+                "resiliencia"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().find(s => s.servicio === \"plantillas\");",
+                  "pm.test(\"Plantillas aparece con su circuito\", () => pm.expect(p).to.be.an(\"object\"));",
+                  "pm.test(\"Circuito de Plantillas cerrado\", () => pm.expect(p.circuito).to.eql(\"cerrado\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Métricas por protocolo (REST y gRPC)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/metricas/protocolos",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "metricas",
+                "protocolos"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Datos del tablero",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/tablero/datos",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "tablero",
+                "datos"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SLO y consumo del presupuesto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{envios}}/slo",
+              "host": [
+                "{{envios}}"
+              ],
+              "path": [
+                "slo"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Los dos SLO (envio y auditoria)\", () => pm.expect(pm.response.json().map(s => s.slo)).to.eql([\"envio\", \"auditoria\"]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 · Circuit breaker (con Plantillas DETENIDO)",
+      "description": "ANTES de correr esta carpeta: docker stop sn-plantillas-grpc. Correr-Postman.ps1 lo hace solo. Polly reintenta 3 veces con backoff, y con ≥ 50 % de fallas en 5 llamadas abre el circuito 15 s: el gateway responde 503 al instante sin llamar a Plantillas.",
+      "item": [
+        {
+          "name": "Login Cliente (para el circuito)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/auth/login",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{clienteEmail}}\",\n  \"clave\": \"{{clienteClave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.environment.set(\"token\", pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Plantillas caído → 503/504 después de reintentar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"BIENVENIDA\",\n  \"variables\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"503 o 504: falla controlada, nunca 202 ni 500\", () => pm.expect(pm.response.code).to.be.oneOf([503, 504]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Repetir hasta 503 «circuito abierto» rápido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"BIENVENIDA\",\n  \"variables\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "let abierto = false;",
+                  "try { abierto = pm.response.code === 503 && pm.response.json().circuito === \"abierto\"; } catch (e) {}",
+                  "const rapido = pm.response.responseTime < 500;",
+                  "if (!(abierto && rapido) && n < 8) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"503 con circuito: abierto\", () => pm.expect(abierto).to.be.true);",
+                  "    pm.test(\"Responde sin llamar a Plantillas (\" + pm.response.responseTime + \" ms < 500)\", () => pm.expect(rapido).to.be.true);",
+                  "    pm.test(\"Retry-After: 15\", () => pm.expect(pm.response.headers.get(\"Retry-After\")).to.eql(\"15\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resiliencia: circuito de Plantillas abierto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/metricas/resiliencia",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "metricas",
+                "resiliencia"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().find(s => s.servicio === \"plantillas\");",
+                  "pm.test(\"Circuito de Plantillas abierto\", () => pm.expect(p.circuito).to.eql(\"abierto\"));",
+                  "pm.test(\"Hubo reintentos\", () => pm.expect(p.reintentos).to.be.above(0));",
+                  "const u = pm.response.json().find(s => s.servicio === \"usuarios\");",
+                  "pm.test(\"El circuito de Usuarios sigue cerrado (aislado)\", () => pm.expect(u.circuito).to.eql(\"cerrado\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Readiness → Unhealthy (503)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/health/ready",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"503 Service Unavailable\", () => pm.response.to.have.status(503));",
+                  "pm.test(\"Plantillas Unhealthy\", () => pm.expect(pm.response.json().servicios.plantillas.estado).to.eql(\"Unhealthy\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 · Recuperación (con Plantillas ENCENDIDO)",
+      "description": "ANTES de correr esta carpeta: docker start sn-plantillas-grpc. Pasados 15 s el circuito queda medio abierto, la llamada de prueba sale bien y se cierra.",
+      "item": [
+        {
+          "name": "Repetir hasta 202 (circuito cerrado)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"usuarioId\": 2,\n  \"canal\": \"EMAIL\",\n  \"tipo\": \"BIENVENIDA\",\n  \"variables\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 3000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 3000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "if (pm.response.code !== 202 && n < 20) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"202 Accepted: el sistema se recuperó solo (\" + n + \" intentos)\", () => pm.response.to.have.status(202));",
+                  "    pm.environment.set(\"idRecuperada\", pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resiliencia: circuito de Plantillas cerrado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/metricas/resiliencia",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "metricas",
+                "resiliencia"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().find(s => s.servicio === \"plantillas\");",
+                  "pm.test(\"Circuito de Plantillas cerrado\", () => pm.expect(p.circuito).to.eql(\"cerrado\"));",
+                  "pm.test(\"Se abrió al menos una vez\", () => pm.expect(p.aperturas).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La notificación de la recuperación termina ENVIADA",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notificaciones/{{idRecuperada}}",
+              "host": [
+                "{{gateway}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "{{idRecuperada}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Espera 1000 ms antes de consultar (salvo en el primer intento)",
+                  "if (pm.environment.get(\"_intentos\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Repite ESTA solicitud (por id, no por nombre). pm.execution en Postman/Newman actuales; postman.* en los viejos.",
+                  "const repetir = () => (pm.execution && pm.execution.setNextRequest ? pm.execution.setNextRequest(pm.info.requestId) : postman.setNextRequest(pm.info.requestId));",
+                  "",
+                  "const n = Number(pm.environment.get(\"_intentos\") || 0) + 1;",
+                  "const cuerpo = pm.response.code === 200 ? pm.response.json() : {};",
+                  "if (cuerpo.estado !== \"ENVIADA\" && n < 20) {",
+                  "    pm.environment.set(\"_intentos\", n);",
+                  "    repetir();   // vuelve a consultar (espera acotada: 20 intentos)",
+                  "} else {",
+                  "    pm.environment.unset(\"_intentos\");",
+                  "    pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "    pm.test(\"Estado final ENVIADA (después de \" + n + \" consultas)\", () => pm.expect(cuerpo.estado).to.eql(\"ENVIADA\"));",
+                  "    pm.test(\"Es la misma notificación\", () => pm.expect(cuerpo.id).to.eql(pm.environment.get(\"idRecuperada\")));",
+                  "",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

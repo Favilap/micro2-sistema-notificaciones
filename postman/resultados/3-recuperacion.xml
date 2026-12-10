@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Sistema de Notificaciones · Microservicios II" tests="7" time="0.210">
+  <testsuite name="09 · Recuperación (con Plantillas ENCENDIDO) / Repetir hasta 202 (circuito cerrado)" id="fd6f2c9b-48cc-4aa9-b332-507c045b757e" timestamp="2026-12-10T01:08:03.557Z" tests="1" failures="0" errors="0" time="0.040">
+    <testcase name="202 Accepted: el sistema se recuperó solo (5 intentos)" time="0.156" classname="09RecuperacionConPlantillasEncendidoRepetirHasta202CircuitoCerrado"/>
+  </testsuite>
+  <testsuite name="09 · Recuperación (con Plantillas ENCENDIDO) / Resiliencia: circuito de Plantillas cerrado" id="5e343534-520f-4b39-a03d-0b37d21da2c1" timestamp="2026-12-10T01:08:03.557Z" tests="3" failures="0" errors="0" time="0.002">
+    <testcase name="200 OK" time="0.002" classname="09RecuperacionConPlantillasEncendidoResilienciaCircuitoDePlantillasCerrado"/>
+    <testcase name="Circuito de Plantillas cerrado" time="0.002" classname="09RecuperacionConPlantillasEncendidoResilienciaCircuitoDePlantillasCerrado"/>
+    <testcase name="Se abrió al menos una vez" time="0.002" classname="09RecuperacionConPlantillasEncendidoResilienciaCircuitoDePlantillasCerrado"/>
+  </testsuite>
+  <testsuite name="09 · Recuperación (con Plantillas ENCENDIDO) / La notificación de la recuperación termina ENVIADA" id="9f3113eb-e668-4321-8c49-6ffee9a52619" timestamp="2026-12-10T01:08:03.557Z" tests="3" failures="0" errors="0" time="0.006">
+    <testcase name="200 OK" time="0.006" classname="09RecuperacionConPlantillasEncendidoLaNotificacionDeLaRecuperacionTerminaEnviada"/>
+    <testcase name="Estado final ENVIADA (después de 1 consultas)" time="0.006" classname="09RecuperacionConPlantillasEncendidoLaNotificacionDeLaRecuperacionTerminaEnviada"/>
+    <testcase name="Es la misma notificación" time="0.006" classname="09RecuperacionConPlantillasEncendidoLaNotificacionDeLaRecuperacionTerminaEnviada"/>
+  </testsuite>
+</testsuites>

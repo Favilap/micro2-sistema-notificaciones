@@ -9,9 +9,10 @@ Ejemplo: «avisar al usuario 2, por correo, que su pedido 1001 salió».
 
 | Nombre | Usuario de GitHub | Rol en el proyecto |
 |---|---|---|
-| Roger Benavides |rogerbenavides69-cell | _(completar)_ |
-| Fabio Ávila Pérez | [Favilap](https://github.com/Favilap) | _(completar)_ |
-| Rigoberto Arroyo Alvarado | [rigoarroyo](https://github.com/rigoarroyo) | _(completar)_ |
+| Roger Benavides |rogerbenavides69-cell | DevOps  |
+| Fabio Ávila Pérez | [Favilap](https://github.com/Favilap) | Líder técnico / Backend Developer |
+| Rigoberto Arroyo Alvarado | [rigoarroyo](https://github.com/rigoarroyo) | Backend & Resilience 	 |
+| Allan Arce González    |    [Allan-Arce](https://github.com/Allan-Arce)    | QA & Observability     |
 
 ## Arquitectura
 
